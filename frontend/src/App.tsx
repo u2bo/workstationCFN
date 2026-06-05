@@ -37,6 +37,7 @@ import { ComputeQueueDetailPage } from "./pages/ComputeQueueDetailPage";
 import { ComputeQueuesPage } from "./pages/ComputeQueuesPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeployPage } from "./pages/DeployPage";
+import { InstallWizardPage } from "./pages/InstallWizardPage";
 import { LogsPage } from "./pages/LogsPage";
 import { NodeDetailPage } from "./pages/NodeDetailPage";
 import { NodeDiscoveryPage } from "./pages/NodeDiscoveryPage";
@@ -424,7 +425,7 @@ export default function App() {
     };
     const handleExpired = () => {
       clearSession();
-      if (window.location.hash !== "#/setup") navigate("#/login");
+      if (window.location.hash !== "#/setup" && window.location.hash !== "#/install") navigate("#/login");
     };
 
     window.addEventListener("workstation-auth-refreshed", handleRefreshed as EventListener);
@@ -448,11 +449,11 @@ export default function App() {
 
   useEffect(() => {
     if (bootstrapQuery.data?.initialized && !token && !sessionRestoreQuery.isLoading && hash !== "#/login") navigate("#/login");
-    if (bootstrapQuery.data?.initialized === false && hash !== "#/setup") navigate("#/setup");
+    if (bootstrapQuery.data?.initialized === false && hash !== "#/install" && hash !== "#/setup") navigate("#/install");
   }, [bootstrapQuery.data?.initialized, hash, navigate, sessionRestoreQuery.isLoading, token]);
 
   useEffect(() => {
-    if (token && (hash === "#/login" || hash === "#/setup")) navigate(firstAllowedRoute(user));
+    if (token && (hash === "#/login" || hash === "#/setup" || hash === "#/install")) navigate(firstAllowedRoute(user));
   }, [hash, navigate, token, user]);
 
   return (
@@ -483,7 +484,7 @@ export default function App() {
         {bootstrapQuery.isLoading ? (
           <Spin fullscreen tip="正在连接控制台" />
         ) : bootstrapQuery.data?.initialized === false ? (
-          <AuthPage mode="setup" navigate={navigate} />
+          hash === "#/setup" ? <AuthPage mode="setup" navigate={navigate} /> : <InstallWizardPage navigate={navigate} />
         ) : !token && sessionRestoreQuery.isLoading ? (
           <Spin fullscreen tip="正在恢复会话" />
         ) : !token ? (

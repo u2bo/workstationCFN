@@ -28,6 +28,8 @@ import type {
   DeployPayload,
   DeployTask,
   DeployValidation,
+  InstallCompletePayload,
+  InstallStateResponse,
   JoinRecord,
   JoinTokenResponse,
   ManagedRole,
@@ -40,10 +42,12 @@ import type {
   PlatformDeployPlanResponse,
   PlatformLogsResponse,
   PlatformLogsSummary,
+  PreflightReport,
   ResourceTopologyResponse,
   ServiceEvent,
   ServiceInstance,
   ServiceLogs,
+  ServerConfigItem,
   ServiceTemplate,
   WorkstationNode
 } from "../types";
@@ -238,6 +242,12 @@ export const apiClient = {
   createJoinToken: (payload: { name: string; os_type: string; node_type: string; expires_in_minutes: number; max_uses: number | null }) =>
     request<JoinTokenResponse>("/api/v1/nodes/join-token", { method: "POST", body: JSON.stringify(payload) }),
   joinRecords: () => request<JoinRecord[]>("/api/v1/nodes/join-records"),
+  installState: () => request<InstallStateResponse>("/api/v1/install/state", { auth: false }),
+  installPreflight: () => request<PreflightReport>("/api/v1/install/preflight", { auth: false }),
+  installValidateConfig: (payload: { config: Record<string, string> }) =>
+    request<{ ok: boolean; items: ServerConfigItem[] }>("/api/v1/install/validate-config", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  installComplete: (payload: InstallCompletePayload) =>
+    request<{ ok: boolean }>("/api/v1/install/complete", { method: "POST", auth: false, body: JSON.stringify(payload) }),
   platformDeployOptions: () => request<PlatformDeployOptions>("/api/v1/platform/deploy/options"),
   platformDeployPlan: (payload: PlatformDeployPlanRequest) =>
     request<PlatformDeployPlanResponse>("/api/v1/platform/deploy/plan", { method: "POST", body: JSON.stringify(payload) }),

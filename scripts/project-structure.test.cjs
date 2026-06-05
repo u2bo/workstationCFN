@@ -26,11 +26,11 @@ test("database migrations and sqlc queries live in final Go-oriented paths", () 
   assert.match(sqlc, /internal\/db\/queries/);
   assert.doesNotMatch(sqlc, /backend[\\/]/);
 
-  const store = read("cmd/workstation-server/store.go");
+  const bootstrap = read("internal/server/app/bootstrap.go");
   const appMigrations = read("internal/server/app/migrations.go");
-  assert.match(store, /serverapp\.ConfigureSQLite/);
-  assert.match(store, /serverapp\.RunRepoMigrations/);
-  assert.doesNotMatch(store, /backend[\\/]/);
+  assert.match(bootstrap, /ConfigureSQLite/);
+  assert.match(bootstrap, /RunRepoMigrations/);
+  assert.doesNotMatch(bootstrap, /backend[\\/]/);
   assert.match(appMigrations, /func RunRepoMigrations/);
   assert.match(appMigrations, /func RunMigrations/);
   assert.match(appMigrations, /migrations/);

@@ -303,7 +303,7 @@ test("k3s installs are pinned to bundled offline v1.35.5 assets", () => {
   const controlInstall = fs.readFileSync("scripts/install-control-plane.sh", "utf8");
   const agentInstall = fs.readFileSync("scripts/install-agent.sh", "utf8");
   const packageScript = fs.readFileSync("scripts/package-release.ps1", "utf8");
-  const serverRoutes = fs.readFileSync("cmd/workstation-server/server.go", "utf8");
+  const staticRoutes = fs.readFileSync("internal/server/app/static_routes.go", "utf8");
 
   for (const source of [controlInstall, agentInstall]) {
     assert.match(source, /v1\.35\.5\+k3s1/);
@@ -316,7 +316,7 @@ test("k3s installs are pinned to bundled offline v1.35.5 assets", () => {
   assert.match(agentInstall, /install_offline_k3s_agent/);
   assert.match(packageScript, /assets/);
   assert.match(packageScript, /k3s_version\s*=\s*"v1\.35\.5\+k3s1"/);
-  assert.match(serverRoutes, /\/assets\/k3s\//);
+  assert.match(staticRoutes, /\/assets\/k3s\//);
 });
 
 test("Linux agent installer skips missing optional k3s airgap assets without raw curl errors", () => {

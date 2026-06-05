@@ -903,6 +903,51 @@ export interface ServiceLogs {
   lines: Array<{ timestamp?: string | number; level?: string; message?: string }>;
 }
 
+export interface InstallStateResponse {
+  initialized: boolean;
+  status: string;
+  recommended_step: string;
+}
+
+export interface PreflightCheck {
+  key: string;
+  label: string;
+  severity: "passed" | "warning" | "blocked";
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export interface PreflightReport {
+  status: "passed" | "warning" | "blocked";
+  summary: string;
+  checks: PreflightCheck[];
+  created_at: number;
+}
+
+export interface ServerConfigItem {
+  key: string;
+  value: string;
+  pending_value?: string;
+  value_type: string;
+  scope: string;
+  editable: boolean;
+  requires_restart: boolean;
+  description: string;
+  updated_at: number;
+  updated_by?: string;
+}
+
+export interface InstallCompletePayload {
+  config: Record<string, string>;
+  admin: {
+    username?: string;
+    password: string;
+    display_name?: string;
+    note?: string;
+    description?: string;
+  };
+}
+
 export interface PlatformDeployTargetOption {
   kind: "control-plane" | "agent" | string;
   label: string;
