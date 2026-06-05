@@ -51,6 +51,8 @@ type Querier interface {
 	GetDefaultComputeQueue(ctx context.Context) (ComputeQueue, error)
 	GetDeployTask(ctx context.Context, id string) (DeployTask, error)
 	GetNode(ctx context.Context, id string) (GetNodeRow, error)
+	GetPlatformInstallation(ctx context.Context, id string) (PlatformInstallation, error)
+	GetPlatformServerConfig(ctx context.Context, key string) (PlatformServerConfig, error)
 	GetPlatformSetting(ctx context.Context, key string) (PlatformSetting, error)
 	GetRegistrationTokenByHash(ctx context.Context, tokenHash string) (AgentRegistrationToken, error)
 	GetRole(ctx context.Context, id string) (Role, error)
@@ -65,6 +67,7 @@ type Querier interface {
 	InsertComputeTaskEvent(ctx context.Context, arg InsertComputeTaskEventParams) error
 	InsertComputeTaskLog(ctx context.Context, arg InsertComputeTaskLogParams) error
 	InsertDeployTask(ctx context.Context, arg InsertDeployTaskParams) error
+	InsertPlatformPreflightReport(ctx context.Context, arg InsertPlatformPreflightReportParams) error
 	InsertRegistrationToken(ctx context.Context, arg InsertRegistrationTokenParams) error
 	InsertRolePermission(ctx context.Context, arg InsertRolePermissionParams) error
 	ListActiveComputeQueues(ctx context.Context) ([]ComputeQueue, error)
@@ -87,6 +90,8 @@ type Querier interface {
 	ListComputeTasksByQueueAndStatus(ctx context.Context, arg ListComputeTasksByQueueAndStatusParams) ([]ComputeTask, error)
 	ListDeployTasks(ctx context.Context, limit int64) ([]DeployTask, error)
 	ListNodes(ctx context.Context) ([]ListNodesRow, error)
+	ListPlatformPreflightReports(ctx context.Context, arg ListPlatformPreflightReportsParams) ([]PlatformPreflightReport, error)
+	ListPlatformServerConfig(ctx context.Context) ([]PlatformServerConfig, error)
 	ListQueuedComputeTasks(ctx context.Context, arg ListQueuedComputeTasksParams) ([]ComputeTask, error)
 	ListQueuedComputeTasksForQueue(ctx context.Context, arg ListQueuedComputeTasksForQueueParams) ([]ComputeTask, error)
 	ListQuotaBlockedComputeTasks(ctx context.Context, arg ListQuotaBlockedComputeTasksParams) ([]ComputeTask, error)
@@ -122,6 +127,8 @@ type Querier interface {
 	UpdateNodeLabels(ctx context.Context, arg UpdateNodeLabelsParams) error
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpsertComputePoolNode(ctx context.Context, arg UpsertComputePoolNodeParams) error
+	UpsertPlatformInstallation(ctx context.Context, arg UpsertPlatformInstallationParams) error
+	UpsertPlatformServerConfig(ctx context.Context, arg UpsertPlatformServerConfigParams) error
 	UpsertPlatformSetting(ctx context.Context, arg UpsertPlatformSettingParams) error
 }
 

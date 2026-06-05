@@ -35,6 +35,26 @@ type AcceleratorMetric struct {
 	CreatedAt          int64           `db:"created_at" json:"created_at"`
 }
 
+type AgentInstallReport struct {
+	ID          string         `db:"id" json:"id"`
+	NodeID      sql.NullString `db:"node_id" json:"node_id"`
+	CandidateID sql.NullString `db:"candidate_id" json:"candidate_id"`
+	JoinTokenID sql.NullString `db:"join_token_id" json:"join_token_id"`
+	Hostname    sql.NullString `db:"hostname" json:"hostname"`
+	Ip          sql.NullString `db:"ip" json:"ip"`
+	OsType      sql.NullString `db:"os_type" json:"os_type"`
+	NodeType    sql.NullString `db:"node_type" json:"node_type"`
+	Phase       string         `db:"phase" json:"phase"`
+	Status      string         `db:"status" json:"status"`
+	Summary     sql.NullString `db:"summary" json:"summary"`
+	ChecksJson  string         `db:"checks_json" json:"checks_json"`
+	LogsExcerpt sql.NullString `db:"logs_excerpt" json:"logs_excerpt"`
+	Remediation sql.NullString `db:"remediation" json:"remediation"`
+	StartedAt   sql.NullInt64  `db:"started_at" json:"started_at"`
+	FinishedAt  sql.NullInt64  `db:"finished_at" json:"finished_at"`
+	CreatedAt   int64          `db:"created_at" json:"created_at"`
+}
+
 type AgentRegistrationToken struct {
 	ID        string         `db:"id" json:"id"`
 	TokenHash string         `db:"token_hash" json:"token_hash"`
@@ -244,15 +264,19 @@ type DeployTask struct {
 }
 
 type DiscoveryScanJob struct {
-	ID             string         `db:"id" json:"id"`
-	Subnet         string         `db:"subnet" json:"subnet"`
-	NodeType       string         `db:"node_type" json:"node_type"`
-	Status         string         `db:"status" json:"status"`
-	CandidateCount int64          `db:"candidate_count" json:"candidate_count"`
-	CreatedBy      sql.NullString `db:"created_by" json:"created_by"`
-	ErrorMessage   sql.NullString `db:"error_message" json:"error_message"`
-	CreatedAt      int64          `db:"created_at" json:"created_at"`
-	FinishedAt     sql.NullInt64  `db:"finished_at" json:"finished_at"`
+	ID                string         `db:"id" json:"id"`
+	Subnet            string         `db:"subnet" json:"subnet"`
+	NodeType          string         `db:"node_type" json:"node_type"`
+	Status            string         `db:"status" json:"status"`
+	CandidateCount    int64          `db:"candidate_count" json:"candidate_count"`
+	CreatedBy         sql.NullString `db:"created_by" json:"created_by"`
+	ErrorMessage      sql.NullString `db:"error_message" json:"error_message"`
+	CreatedAt         int64          `db:"created_at" json:"created_at"`
+	FinishedAt        sql.NullInt64  `db:"finished_at" json:"finished_at"`
+	ScannedCount      int64          `db:"scanned_count" json:"scanned_count"`
+	FailedCount       int64          `db:"failed_count" json:"failed_count"`
+	ProgressPercent   float64        `db:"progress_percent" json:"progress_percent"`
+	CancelRequestedAt sql.NullInt64  `db:"cancel_requested_at" json:"cancel_requested_at"`
 }
 
 type Node struct {
@@ -342,6 +366,19 @@ type NodeMetric struct {
 	CreatedAt        int64           `db:"created_at" json:"created_at"`
 }
 
+type PlatformInstallation struct {
+	ID                  string         `db:"id" json:"id"`
+	Status              string         `db:"status" json:"status"`
+	InitializedAt       sql.NullInt64  `db:"initialized_at" json:"initialized_at"`
+	InitializedBy       sql.NullString `db:"initialized_by" json:"initialized_by"`
+	InstallMode         string         `db:"install_mode" json:"install_mode"`
+	AdminUserID         sql.NullString `db:"admin_user_id" json:"admin_user_id"`
+	LastPreflightStatus sql.NullString `db:"last_preflight_status" json:"last_preflight_status"`
+	LastPreflightAt     sql.NullInt64  `db:"last_preflight_at" json:"last_preflight_at"`
+	CreatedAt           int64          `db:"created_at" json:"created_at"`
+	UpdatedAt           int64          `db:"updated_at" json:"updated_at"`
+}
+
 type PlatformLog struct {
 	ID          string         `db:"id" json:"id"`
 	LogTime     int64          `db:"log_time" json:"log_time"`
@@ -355,6 +392,30 @@ type PlatformLog struct {
 	Message     string         `db:"message" json:"message"`
 	PayloadJson string         `db:"payload_json" json:"payload_json"`
 	CreatedAt   int64          `db:"created_at" json:"created_at"`
+}
+
+type PlatformPreflightReport struct {
+	ID                 string         `db:"id" json:"id"`
+	Trigger            string         `db:"trigger" json:"trigger"`
+	Status             string         `db:"status" json:"status"`
+	Summary            string         `db:"summary" json:"summary"`
+	ChecksJson         string         `db:"checks_json" json:"checks_json"`
+	ConfigSnapshotJson string         `db:"config_snapshot_json" json:"config_snapshot_json"`
+	CreatedAt          int64          `db:"created_at" json:"created_at"`
+	CreatedBy          sql.NullString `db:"created_by" json:"created_by"`
+}
+
+type PlatformServerConfig struct {
+	Key             string         `db:"key" json:"key"`
+	Value           string         `db:"value" json:"value"`
+	PendingValue    sql.NullString `db:"pending_value" json:"pending_value"`
+	ValueType       string         `db:"value_type" json:"value_type"`
+	Scope           string         `db:"scope" json:"scope"`
+	Editable        int64          `db:"editable" json:"editable"`
+	RequiresRestart int64          `db:"requires_restart" json:"requires_restart"`
+	Description     string         `db:"description" json:"description"`
+	UpdatedAt       int64          `db:"updated_at" json:"updated_at"`
+	UpdatedBy       sql.NullString `db:"updated_by" json:"updated_by"`
 }
 
 type PlatformSetting struct {

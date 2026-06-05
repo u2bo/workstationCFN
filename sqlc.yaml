@@ -16,6 +16,9 @@ sql:
       - "migrations/0012_compute_pools.sql"
       - "migrations/0013_compute_queues.sql"
       - "migrations/0014_compute_quota_policies.sql"
+      - "migrations/0015_llm_ocr_batch_task_templates.sql"
+      - "migrations/0016_node_onboarding_reports.sql"
+      - "migrations/0017_platform_installation_config_preflight.sql"
     queries:
       - "internal/db/queries"
     gen:
