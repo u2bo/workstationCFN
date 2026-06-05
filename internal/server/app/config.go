@@ -1,0 +1,37 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+
+	servershared "workstation-cfn/internal/server/shared"
+)
+
+type Config struct {
+	Addr        string
+	Port        string
+	DBPath      string
+	PublicDir   string
+	DryRun      bool
+	DeployAsync bool
+}
+
+func ConfigFromEnv() Config {
+	return Config{
+		Addr:        servershared.Getenv("WORKSTATION_ADDR", ""),
+		Port:        servershared.Getenv("PORT", "63382"),
+		DBPath:      servershared.Getenv("WORKSTATION_DB", filepath.Join("data", "workstation-cfn-go.db")),
+		PublicDir:   servershared.Getenv("WORKSTATION_PUBLIC_DIR", filepath.Join("frontend", "build")),
+		DryRun:      envBool("WORKSTATION_DRY_RUN"),
+		DeployAsync: !envBool("WORKSTATION_SYNC_DEPLOY"),
+	}
+}
+
+func envBool(key string) bool {
+	switch os.Getenv(key) {
+	case "1", "true", "TRUE", "yes", "YES", "on", "ON":
+		return true
+	default:
+		return false
+	}
+}

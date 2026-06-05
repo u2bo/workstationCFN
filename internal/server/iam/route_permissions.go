@@ -1,0 +1,107 @@
+package iam
+
+import (
+	"net/http"
+	"strings"
+)
+
+func ComputeTasksPermission(path, method string) string {
+	if path == "/api/v1/compute-tasks" && method == http.MethodPost {
+		return PermissionTasksCreate
+	}
+	return PermissionTasksView
+}
+
+func ComputeTaskRoutePermission(path, method string) string {
+	rest := strings.TrimPrefix(path, "/api/v1/compute-tasks/")
+	switch {
+	case strings.HasSuffix(rest, "/logs"):
+		return PermissionTasksLogsView
+	case strings.HasSuffix(rest, "/cancel") && method == http.MethodPost:
+		return PermissionTasksCancel
+	case strings.HasSuffix(rest, "/retry") && method == http.MethodPost:
+		return PermissionTasksRetry
+	case method == http.MethodDelete:
+		return PermissionTasksDelete
+	default:
+		return PermissionTasksView
+	}
+}
+
+func NodesPermission(path, method string) string {
+	rest := strings.TrimPrefix(path, "/api/v1/nodes/")
+	switch {
+	case strings.HasSuffix(rest, "/compute-reservations"):
+		return PermissionTasksReservationsView
+	case method == http.MethodDelete:
+		return PermissionNodesDelete
+	case strings.HasSuffix(rest, "/labels") && method == http.MethodPatch:
+		return PermissionNodesLabelsUpdate
+	case strings.HasSuffix(rest, "/isolate") && method == http.MethodPost:
+		return PermissionNodesIsolate
+	case strings.HasSuffix(rest, "/restore") && method == http.MethodPost:
+		return PermissionNodesIsolate
+	default:
+		return PermissionNodesView
+	}
+}
+
+func ServicesPermission(path, method string) string {
+	if method == http.MethodPost {
+		return PermissionServicesDeploy
+	}
+	return PermissionServicesView
+}
+
+func ServiceRoutePermission(path, method string) string {
+	switch {
+	case strings.HasSuffix(path, "/logs"):
+		return PermissionServicesLogsView
+	case strings.HasSuffix(path, "/start"),
+		strings.HasSuffix(path, "/stop"),
+		strings.HasSuffix(path, "/restart"):
+		return PermissionServicesAction
+	case method == http.MethodDelete:
+		return PermissionServicesDelete
+	case strings.HasSuffix(path, "/delete"):
+		return PermissionServicesDelete
+	default:
+		return PermissionServicesView
+	}
+}
+
+func UsersPermission(path, method string) string {
+	rest := strings.TrimPrefix(path, "/api/v1/users/")
+	switch {
+	case path == "/api/v1/users" && method == http.MethodPost:
+		return PermissionUsersCreate
+	case method == http.MethodDelete:
+		return PermissionUsersDelete
+	case method == http.MethodPatch:
+		return PermissionUsersUpdate
+	case strings.HasSuffix(rest, "/reset-password"):
+		return PermissionUsersResetPassword
+	case strings.HasSuffix(rest, "/disable"),
+		strings.HasSuffix(rest, "/enable"),
+		strings.HasSuffix(rest, "/logout-all"):
+		return PermissionUsersDisable
+	default:
+		return PermissionUsersView
+	}
+}
+
+func RolesPermission(path, method string) string {
+	rest := strings.TrimPrefix(path, "/api/v1/roles/")
+	switch {
+	case path == "/api/v1/roles" && method == http.MethodPost:
+		return PermissionRolesCreate
+	case strings.HasSuffix(rest, "/clone"):
+		return PermissionRolesCreate
+	case method == http.MethodPatch:
+		return PermissionRolesUpdate
+	case method == http.MethodDelete:
+		return PermissionRolesDelete
+	default:
+		return PermissionRolesView
+	}
+}

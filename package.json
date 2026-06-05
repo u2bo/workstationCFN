@@ -1,0 +1,29 @@
+{
+  "name": "workstation-cfn",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "dev": "npm run go:dev",
+    "dev:background": "powershell -ExecutionPolicy Bypass -File scripts/start-go-background.ps1",
+    "frontend:install": "npm install --prefix frontend",
+    "frontend:dev": "npm run dev --prefix frontend",
+    "frontend:build": "npm run build --prefix frontend",
+    "frontend:typecheck": "npm run typecheck --prefix frontend",
+    "test": "node --experimental-transform-types --test scripts/project-structure.test.cjs scripts/production-offline-package.test.cjs frontend/frontend-architecture.test.cjs frontend/src/app-shell-config.test.mjs frontend/src/app-shell-global-search.test.mjs frontend/src/pages/auth-page-error.test.cjs frontend/src/pages/dashboard-page.test.cjs frontend/src/pages/services-runtime-display.test.cjs frontend/src/pages/tasks-page.test.cjs frontend/src/pages/compute-queues-page.test.cjs frontend/src/pages/roles-page.test.cjs frontend/src/pages/resource-topology-page.test.cjs scripts/acceptance.static.test.cjs scripts/verify-p0-evidence.test.cjs",
+    "go:version": "powershell -ExecutionPolicy Bypass -File scripts/go-env.ps1 version",
+    "go:dev": "powershell -ExecutionPolicy Bypass -File scripts/go-dev.ps1",
+    "go:test": "powershell -ExecutionPolicy Bypass -File scripts/go-env.ps1 test ./...",
+    "go:fmt": "powershell -ExecutionPolicy Bypass -Command \"& 'D:\\\\AppGallery\\\\Software\\\\go\\\\bin\\\\gofmt.exe' -w cmd internal\"",
+    "agent:build": "powershell -ExecutionPolicy Bypass -File scripts/build-agents.ps1",
+    "release:package": "powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1",
+    "production:image:build": "powershell -ExecutionPolicy Bypass -File scripts/build-production-image.ps1",
+    "production:image:push": "powershell -ExecutionPolicy Bypass -File scripts/push-production-image.ps1",
+    "production:offline:package": "powershell -ExecutionPolicy Bypass -File scripts/package-production-offline.ps1",
+    "p0:verify": "node scripts/verify-p0-evidence.cjs",
+    "l1:task-scheduling": "powershell -ExecutionPolicy Bypass -File scripts/l1-docker-task-scheduling-check.ps1",
+    "services:check": "python -m py_compile services/bge-embedding/app.py services/bge-rerank/app.py",
+    "sqlc:generate": "D:\\AppGallery\\Software\\go\\bin\\sqlc.exe generate",
+    "goose:version": "D:\\AppGallery\\Software\\go\\bin\\goose.exe -version"
+  }
+}

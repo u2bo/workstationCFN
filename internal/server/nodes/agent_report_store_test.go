@@ -1,0 +1,368 @@
+package nodes
+
+import (
+	"database/sql"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+func TestRecordAgentHeartbeatCreatesHeartbeatAndRefreshesNode(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+	seedAgentReportNode(t, sqlDB)
+
+	err := RecordAgentHeartbeat(sqlDB, AgentHeartbeatReport{
+		HeartbeatID:   "hb_1",
+		NodeID:        "node_1",
+		AgentVersion:  "0.2.0",
+		ReportedIP:    "10.1.1.30",
+		Status:        "",
+		PayloadJSON:   `{"node_id":"node_1"}`,
+		Hostname:      "worker-1",
+		OS:            "linux",
+		OSVersion:     "Ubuntu 24.04",
+		Arch:          "amd64",
+		NodeType:      "bad",
+		CollectedAtMs: 3000,
+	})
+	if err != nil {
+		t.Fatalf("record heartbeat: %v", err)
+	}
+
+	var heartbeat struct {
+		AgentVersion string
+		ReportedIP   string
+		Status       string
+		PayloadJSON  string
+		CreatedAt    int64
+	}
+	if err := sqlDB.QueryRow(`SELECT agent_version, reported_ip, status, payload_json, created_at FROM node_heartbeats WHERE id='hb_1'`).Scan(
+		&heartbeat.AgentVersion,
+		&heartbeat.ReportedIP,
+		&heartbeat.Status,
+		&heartbeat.PayloadJSON,
+		&heartbeat.CreatedAt,
+	); err != nil {
+		t.Fatalf("query heartbeat: %v", err)
+	}
+	if heartbeat.AgentVersion != "0.2.0" || heartbeat.ReportedIP != "10.1.1.30" || heartbeat.Status != "ok" || heartbeat.PayloadJSON != `{"node_id":"node_1"}` || heartbeat.CreatedAt != 3000 {
+		t.Fatalf("unexpected heartbeat: %+v", heartbeat)
+	}
+
+	var node struct {
+		Status          string
+		AgentVersion    string
+		AgentOnline     int
+		IP              string
+		Hostname        string
+		OS              string
+		OSVersion       string
+		Arch            string
+		NodeType        string
+		LastHeartbeatAt int64
+		UpdatedAt       int64
+	}
+	if err := sqlDB.QueryRow(`
+SELECT status, agent_version, agent_online, ip, hostname, os, os_version, arch, node_type, last_heartbeat_at, updated_at
+FROM nodes WHERE id='node_1'`).Scan(
+		&node.Status,
+		&node.AgentVersion,
+		&node.AgentOnline,
+		&node.IP,
+		&node.Hostname,
+		&node.OS,
+		&node.OSVersion,
+		&node.Arch,
+		&node.NodeType,
+		&node.LastHeartbeatAt,
+		&node.UpdatedAt,
+	); err != nil {
+		t.Fatalf("query node: %v", err)
+	}
+	if node.Status != "online" || node.AgentVersion != "0.2.0" || node.AgentOnline != 1 || node.IP != "10.1.1.30" || node.Hostname != "worker-1" {
+		t.Fatalf("unexpected node identity: %+v", node)
+	}
+	if node.OS != "linux" || node.OSVersion != "Ubuntu 24.04" || node.Arch != "amd64" || node.NodeType != "gpu" || node.LastHeartbeatAt != 3000 || node.UpdatedAt != 3000 {
+		t.Fatalf("unexpected node report fields: %+v", node)
+	}
+}
+
+func TestRecordAgentMetricsCreatesNodeMetric(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+
+	err := RecordAgentMetrics(sqlDB, AgentMetricsReport{
+		MetricID:         "met_1",
+		NodeID:           "node_1",
+		CPUUsagePercent:  12.5,
+		MemoryTotalBytes: 16000,
+		MemoryUsedBytes:  8000,
+		DiskTotalBytes:   512000,
+		DiskUsedBytes:    128000,
+		CollectedAtMs:    4000,
+	})
+	if err != nil {
+		t.Fatalf("record metrics: %v", err)
+	}
+
+	var row struct {
+		NodeID           string
+		CPUUsagePercent  float64
+		MemoryTotalBytes int64
+		MemoryUsedBytes  int64
+		DiskTotalBytes   int64
+		DiskUsedBytes    int64
+		CollectedAt      int64
+		CreatedAt        int64
+	}
+	if err := sqlDB.QueryRow(`
+SELECT node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at
+FROM node_metrics WHERE id='met_1'`).Scan(
+		&row.NodeID,
+		&row.CPUUsagePercent,
+		&row.MemoryTotalBytes,
+		&row.MemoryUsedBytes,
+		&row.DiskTotalBytes,
+		&row.DiskUsedBytes,
+		&row.CollectedAt,
+		&row.CreatedAt,
+	); err != nil {
+		t.Fatalf("query metric: %v", err)
+	}
+	if row.NodeID != "node_1" || row.CPUUsagePercent != 12.5 || row.MemoryTotalBytes != 16000 || row.MemoryUsedBytes != 8000 || row.DiskTotalBytes != 512000 || row.DiskUsedBytes != 128000 || row.CollectedAt != 4000 || row.CreatedAt != 4000 {
+		t.Fatalf("unexpected metric: %+v", row)
+	}
+}
+
+func TestRecordAgentAcceleratorsUpsertsDevicesAndRecordsMetrics(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+
+	err := RecordAgentAccelerators(sqlDB, AgentAcceleratorReport{
+		NodeID:        "node_1",
+		CollectedAtMs: 5000,
+		Accelerators: []AgentAccelerator{
+			{
+				AcceleratorID:      "acc_1",
+				MetricID:           "amet_1",
+				Type:               "gpu",
+				Vendor:             "NVIDIA",
+				Model:              "RTX 4090",
+				DeviceIndex:        0,
+				MemoryTotalBytes:   24000,
+				DriverVersion:      "555.42",
+				RuntimeVersion:     "cuda-12.4",
+				UtilizationPercent: 61.5,
+				MemoryUsedBytes:    12000,
+				TemperatureCelsius: 66.5,
+				PowerWatts:         320,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("record accelerators: %v", err)
+	}
+
+	var accelerator struct {
+		ID               string
+		UUID             string
+		Model            string
+		MemoryTotalBytes int64
+		UpdatedAt        int64
+	}
+	if err := sqlDB.QueryRow(`SELECT id, uuid, model, memory_total_bytes, updated_at FROM accelerators WHERE node_id='node_1'`).Scan(
+		&accelerator.ID,
+		&accelerator.UUID,
+		&accelerator.Model,
+		&accelerator.MemoryTotalBytes,
+		&accelerator.UpdatedAt,
+	); err != nil {
+		t.Fatalf("query accelerator: %v", err)
+	}
+	if accelerator.ID != "acc_1" || accelerator.UUID != "node_1-0" || accelerator.Model != "RTX 4090" || accelerator.MemoryTotalBytes != 24000 || accelerator.UpdatedAt != 5000 {
+		t.Fatalf("unexpected accelerator: %+v", accelerator)
+	}
+
+	var metric struct {
+		AcceleratorID      string
+		UtilizationPercent float64
+		MemoryUsedBytes    int64
+		TemperatureCelsius float64
+		PowerWatts         float64
+		CollectedAt        int64
+	}
+	if err := sqlDB.QueryRow(`
+SELECT accelerator_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at
+FROM accelerator_metrics WHERE id='amet_1'`).Scan(
+		&metric.AcceleratorID,
+		&metric.UtilizationPercent,
+		&metric.MemoryUsedBytes,
+		&metric.TemperatureCelsius,
+		&metric.PowerWatts,
+		&metric.CollectedAt,
+	); err != nil {
+		t.Fatalf("query accelerator metric: %v", err)
+	}
+	if metric.AcceleratorID != "acc_1" || metric.UtilizationPercent != 61.5 || metric.MemoryUsedBytes != 12000 || metric.TemperatureCelsius != 66.5 || metric.PowerWatts != 320 || metric.CollectedAt != 5000 {
+		t.Fatalf("unexpected accelerator metric: %+v", metric)
+	}
+}
+
+func TestRecordAgentDiagnosticsUpsertsChecks(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+
+	err := RecordAgentDiagnostics(sqlDB, AgentDiagnosticReport{
+		NodeID:      "node_1",
+		CheckedAtMs: 6000,
+		Diagnostics: []AgentDiagnostic{{DiagnosticID: "diag_1", Key: "docker.runtime", Status: "failing", Severity: "", Message: "missing", RawJSON: `{"error":"missing"}`}},
+	})
+	if err != nil {
+		t.Fatalf("record diagnostics: %v", err)
+	}
+	err = RecordAgentDiagnostics(sqlDB, AgentDiagnosticReport{
+		NodeID:      "node_1",
+		CheckedAtMs: 7000,
+		Diagnostics: []AgentDiagnostic{{DiagnosticID: "diag_2", Key: "docker.runtime", Status: "passing", Severity: "info", Message: "ok", RawJSON: `{}`}},
+	})
+	if err != nil {
+		t.Fatalf("record diagnostic update: %v", err)
+	}
+
+	var row struct {
+		Count     int
+		Status    string
+		Severity  string
+		Message   string
+		RawJSON   string
+		CheckedAt int64
+		CreatedAt int64
+	}
+	if err := sqlDB.QueryRow(`
+SELECT COUNT(*), MAX(status), MAX(severity), MAX(message), MAX(raw_json), MAX(checked_at), MAX(created_at)
+FROM node_diagnostics WHERE node_id='node_1' AND check_key='docker.runtime'`).Scan(
+		&row.Count,
+		&row.Status,
+		&row.Severity,
+		&row.Message,
+		&row.RawJSON,
+		&row.CheckedAt,
+		&row.CreatedAt,
+	); err != nil {
+		t.Fatalf("query diagnostic: %v", err)
+	}
+	if row.Count != 1 || row.Status != "passing" || row.Severity != "info" || row.Message != "ok" || row.RawJSON != `{}` || row.CheckedAt != 7000 || row.CreatedAt != 7000 {
+		t.Fatalf("unexpected diagnostic upsert: %+v", row)
+	}
+}
+
+func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	sqlDB, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	stmts := []string{
+		`CREATE TABLE nodes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  hostname TEXT,
+  ip TEXT,
+  os TEXT,
+  os_version TEXT,
+  arch TEXT,
+  node_type TEXT NOT NULL,
+  node_role TEXT NOT NULL,
+  status TEXT NOT NULL,
+  labels_json TEXT NOT NULL,
+  k8s_node_name TEXT,
+  k8s_ready INTEGER NOT NULL,
+  agent_version TEXT,
+  agent_online INTEGER NOT NULL,
+  agent_token_hash TEXT,
+  last_heartbeat_at INTEGER,
+  joined_at INTEGER,
+  scheduling_state TEXT NOT NULL,
+  isolation_reason TEXT,
+  isolated_at INTEGER,
+  isolated_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE node_heartbeats (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  agent_version TEXT,
+  reported_ip TEXT,
+  status TEXT NOT NULL,
+  payload_json TEXT,
+  created_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE node_metrics (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  cpu_usage_percent REAL,
+  memory_total_bytes INTEGER,
+  memory_used_bytes INTEGER,
+  disk_total_bytes INTEGER,
+  disk_used_bytes INTEGER,
+  collected_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE accelerators (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  vendor TEXT,
+  model TEXT,
+  device_index INTEGER,
+  uuid TEXT,
+  memory_total_bytes INTEGER,
+  driver_version TEXT,
+  runtime_version TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(node_id, uuid),
+  UNIQUE(node_id, device_index)
+)`,
+		`CREATE TABLE accelerator_metrics (
+  id TEXT PRIMARY KEY,
+  accelerator_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  utilization_percent REAL,
+  memory_used_bytes INTEGER,
+  temperature_celsius REAL,
+  power_watts REAL,
+  collected_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE node_diagnostics (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  check_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  message TEXT NOT NULL,
+  raw_json TEXT,
+  checked_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(node_id, check_key)
+)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatalf("create test table: %v", err)
+		}
+	}
+	return sqlDB
+}
+
+func seedAgentReportNode(t *testing.T, sqlDB *sql.DB) {
+	t.Helper()
+	if _, err := sqlDB.Exec(`
+INSERT INTO nodes (
+  id, name, hostname, ip, os, os_version, arch, node_type, node_role, status, labels_json,
+  k8s_node_name, k8s_ready, agent_version, agent_online, agent_token_hash,
+  last_heartbeat_at, joined_at, scheduling_state, created_at, updated_at
+) VALUES ('node_1', 'old', 'old', '10.1.1.10', 'linux', '', 'amd64', 'cpu', 'worker', 'offline', '{}', '', 0, '0.1.0', 0, 'hash', 1000, 1000, 'active', 1000, 1000)`); err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+}

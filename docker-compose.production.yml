@@ -1,0 +1,17 @@
+services:
+  workstation-cfn:
+    image: swr.cn-east-3.myhuaweicloud.com/cfn-ws/workstation-cfn:${WORKSTATION_VERSION:-0.1.0}
+    ports:
+      - "63382:63382"
+    environment:
+      WORKSTATION_ADDR: "0.0.0.0:63382"
+      WORKSTATION_DB: "/data/workstation-cfn-go.db"
+      WORKSTATION_PUBLIC_DIR: "/app/frontend/build"
+      WORKSTATION_K3S_VERSION: "${WORKSTATION_K3S_VERSION:-v1.35.5+k3s1}"
+      WORKSTATION_KUBECONFIG: "/data/k3s-kubeconfig.yaml"
+    volumes:
+      - workstation-cfn-data:/data
+    restart: unless-stopped
+
+volumes:
+  workstation-cfn-data:

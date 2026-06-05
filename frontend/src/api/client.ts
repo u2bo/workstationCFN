@@ -1,0 +1,304 @@
+import type {
+  ApiUser,
+  AgentInstallReportsResponse,
+  AuthResponse,
+  BootstrapState,
+  ComputeTask,
+  ComputeTaskLogs,
+  ComputeTaskOverview,
+  ComputeTaskPayload,
+  ComputePool,
+  ComputePoolDetailResponse,
+  ComputePoolListResponse,
+  ComputeQuotaListResponse,
+  ComputeQuotaPolicy,
+  ComputeQueue,
+  ComputeQueueListResponse,
+  ComputeReservationListResponse,
+  ComputeSchedulerPolicy,
+  ComputeSchedulerPolicyResponse,
+  ComputeTaskTemplate,
+  ComputeTaskValidation,
+  DashboardOverview,
+  DiscoveryScanJob,
+  DiscoveryScanJobsResponse,
+  DiscoveryInviteResponse,
+  DiscoveryCandidateListResponse,
+  DiscoveryScanResult,
+  DeployPayload,
+  DeployTask,
+  DeployValidation,
+  JoinRecord,
+  JoinTokenResponse,
+  ManagedRole,
+  ManagedUser,
+  NodeDiscoveryCandidate,
+  OpsWorkbenchData,
+  PlatformAlert,
+  PlatformDeployOptions,
+  PlatformDeployPlanRequest,
+  PlatformDeployPlanResponse,
+  PlatformLogsResponse,
+  PlatformLogsSummary,
+  ResourceTopologyResponse,
+  ServiceEvent,
+  ServiceInstance,
+  ServiceLogs,
+  ServiceTemplate,
+  WorkstationNode
+} from "../types";
+
+interface ApiEnvelope<T> {
+  data?: T;
+  error?: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+  request_id?: string;
+}
+
+export class ApiClientError extends Error {
+  code: string;
+  status: number;
+
+  constructor(message: string, code: string, status: number) {
+    super(message);
+    this.name = "ApiClientError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const TOKEN_KEY = "workstation_token";
+const AUTH_REFRESHED_EVENT = "workstation-auth-refreshed";
+const AUTH_EXPIRED_EVENT = "workstation-auth-expired";
+
+let refreshPromise: Promise<AuthResponse> | null = null;
+
+export function getStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function setStoredToken(token: string) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+function emitAuthEvent(eventName: string, detail?: AuthResponse) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(eventName, { detail }));
+}
+
+async function parseEnvelope<T>(response: Response) {
+  return (await response.json().catch(() => ({}))) as ApiEnvelope<T>;
+}
+
+async function doRequest<T>(path: string, options: RequestInit & { auth?: boolean; retryOnUnauthorized?: boolean } = {}): Promise<T> {
+  const token = options.auth === false ? "" : getStoredToken();
+  const headers = new Headers(options.headers);
+  headers.set("content-type", "application/json");
+  if (token) headers.set("authorization", `Bearer ${token}`);
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+    credentials: "same-origin"
+  });
+  const envelope = await parseEnvelope<T>(response);
+  if (!response.ok || envelope.error) {
+    throw new ApiClientError(envelope.error?.message || response.statusText, envelope.error?.code || "HTTP_ERROR", response.status);
+  }
+  return envelope.data as T;
+}
+
+async function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = doRequest<AuthResponse>("/api/v1/auth/refresh", {
+      method: "POST",
+      auth: false,
+      body: "{}"
+    })
+      .then((auth) => {
+        setStoredToken(auth.access_token);
+        emitAuthEvent(AUTH_REFRESHED_EVENT, auth);
+        return auth;
+      })
+      .catch((error) => {
+        setStoredToken("");
+        emitAuthEvent(AUTH_EXPIRED_EVENT);
+        throw error;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+async function request<T>(path: string, options: RequestInit & { auth?: boolean; retryOnUnauthorized?: boolean } = {}): Promise<T> {
+  try {
+    return await doRequest<T>(path, options);
+  } catch (error) {
+    const shouldRetry =
+      options.auth !== false &&
+      options.retryOnUnauthorized !== false &&
+      error instanceof ApiClientError &&
+      error.status === 401 &&
+      path !== "/api/v1/auth/refresh" &&
+      path !== "/api/v1/auth/login" &&
+      path !== "/api/v1/auth/bootstrap";
+
+    if (!shouldRetry) throw error;
+
+    await refreshAccessToken();
+    return doRequest<T>(path, { ...options, retryOnUnauthorized: false });
+  }
+}
+
+export const apiClient = {
+  bootstrap: () => request<BootstrapState>("/api/v1/auth/bootstrap", { auth: false }),
+  setup: (payload: { username: string; password: string }) =>
+    request<AuthResponse>("/api/v1/auth/bootstrap", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  login: (payload: { username: string; password: string }) =>
+    request<AuthResponse>("/api/v1/auth/login", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  refresh: () => refreshAccessToken(),
+  logout: () => request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST", body: "{}" }),
+  logoutAll: () => request<{ ok: boolean }>("/api/v1/auth/logout-all", { method: "POST", body: "{}" }),
+  me: () => request<ApiUser>("/api/v1/auth/me"),
+  permissionCatalog: () => request<string[]>("/api/v1/permission-catalog"),
+  users: () => request<ManagedUser[]>("/api/v1/users"),
+  user: (id: string) => request<ManagedUser>(`/api/v1/users/${id}`),
+  createUser: (payload: { username: string; display_name: string; description?: string; password: string; role_id: string }) =>
+    request<ManagedUser>("/api/v1/users", { method: "POST", body: JSON.stringify(payload) }),
+  updateUser: (id: string, payload: { display_name?: string; description?: string; role_id?: string }) =>
+    request<ManagedUser>(`/api/v1/users/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteUser: (id: string) => request<{ ok: boolean }>(`/api/v1/users/${id}`, { method: "DELETE" }),
+  resetUserPassword: (id: string, payload: { password: string }) =>
+    request<{ ok: boolean }>(`/api/v1/users/${id}/reset-password`, { method: "POST", body: JSON.stringify(payload) }),
+  disableUser: (id: string) => request<{ ok: boolean }>(`/api/v1/users/${id}/disable`, { method: "POST", body: "{}" }),
+  enableUser: (id: string) => request<{ ok: boolean }>(`/api/v1/users/${id}/enable`, { method: "POST", body: "{}" }),
+  logoutAllUserSessions: (id: string) => request<{ ok: boolean }>(`/api/v1/users/${id}/logout-all`, { method: "POST", body: "{}" }),
+  roles: () => request<ManagedRole[]>("/api/v1/roles"),
+  role: (id: string) => request<ManagedRole>(`/api/v1/roles/${id}`),
+  createRole: (payload: { code: string; name: string; description?: string; permissions: string[] }) =>
+    request<ManagedRole>("/api/v1/roles", { method: "POST", body: JSON.stringify(payload) }),
+  updateRole: (id: string, payload: { name?: string; description?: string; status?: string; permissions?: string[] }) =>
+    request<ManagedRole>(`/api/v1/roles/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  cloneRole: (id: string, payload: { code: string; name: string }) =>
+    request<ManagedRole>(`/api/v1/roles/${id}/clone`, { method: "POST", body: JSON.stringify(payload) }),
+  deleteRole: (id: string) => request<{ ok: boolean }>(`/api/v1/roles/${id}`, { method: "DELETE" }),
+  dashboard: () => request<DashboardOverview>("/api/v1/dashboard/overview"),
+  resourceTopology: () => request<ResourceTopologyResponse>("/api/v1/resource-topology"),
+  nodes: () => request<WorkstationNode[]>("/api/v1/nodes"),
+  node: (id: string) => request<WorkstationNode>(`/api/v1/nodes/${id}`),
+  discoveryJobs: () => request<DiscoveryScanJobsResponse>("/api/v1/nodes/discovery/jobs"),
+  discoveryJob: (id: string) => request<DiscoveryScanJob>(`/api/v1/nodes/discovery/jobs/${id}`),
+  cancelDiscoveryScan: (id: string) =>
+    request<DiscoveryScanJob>(`/api/v1/nodes/discovery/jobs/${id}/cancel`, { method: "POST", body: "{}" }),
+  discoveryCandidates: (page = 1, pageSize = 10, scanJobId = "") => {
+    const search = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (scanJobId) search.set("scan_job_id", scanJobId);
+    return request<DiscoveryCandidateListResponse>(`/api/v1/nodes/discovery/candidates?${search.toString()}`);
+  },
+  discoveryCandidate: (id: string) => request<NodeDiscoveryCandidate>(`/api/v1/nodes/discovery/candidates/${id}`),
+  nodeInstallReports: (id: string) => request<AgentInstallReportsResponse>(`/api/v1/nodes/${id}/install-reports`),
+  discoveryCandidateInstallReports: (id: string) =>
+    request<AgentInstallReportsResponse>(`/api/v1/nodes/discovery/candidates/${id}/install-reports`),
+  scanDiscovery: (payload: { subnet: string; node_type?: string }) =>
+    request<DiscoveryScanResult>("/api/v1/nodes/discovery/scan", { method: "POST", body: JSON.stringify(payload) }),
+  createDiscoveryCandidate: (payload: { ip: string; hostname?: string; os_type: string; node_type: string; notes?: string }) =>
+    request<NodeDiscoveryCandidate>("/api/v1/nodes/discovery/candidates", { method: "POST", body: JSON.stringify(payload) }),
+  inviteDiscoveryCandidate: (id: string, payload: { expires_in_minutes: number; max_uses?: number | null }) =>
+    request<DiscoveryInviteResponse>(`/api/v1/nodes/discovery/candidates/${id}/invite`, { method: "POST", body: JSON.stringify(payload) }),
+  alerts: () => request<PlatformAlert[]>("/api/v1/alerts"),
+  alert: (id: string) => request<PlatformAlert>(`/api/v1/alerts/${id}`),
+  acknowledgeAlert: (id: string) => request<PlatformAlert>(`/api/v1/alerts/${id}/ack`, { method: "POST", body: "{}" }),
+  resolveAlert: (id: string) => request<PlatformAlert>(`/api/v1/alerts/${id}/resolve`, { method: "POST", body: "{}" }),
+  platformLogs: (params: { page?: number; pageSize?: number; keyword?: string; sourceType?: string; nodeId?: string; serviceId?: string; severity?: string }) => {
+    const search = new URLSearchParams();
+    if (params.page) search.set("page", String(params.page));
+    if (params.pageSize) search.set("page_size", String(params.pageSize));
+    if (params.keyword) search.set("keyword", params.keyword);
+    if (params.sourceType) search.set("source_type", params.sourceType);
+    if (params.nodeId) search.set("node_id", params.nodeId);
+    if (params.serviceId) search.set("service_id", params.serviceId);
+    if (params.severity) search.set("severity", params.severity);
+    return request<PlatformLogsResponse>(`/api/v1/logs?${search.toString()}`);
+  },
+  platformLogsSummary: () => request<PlatformLogsSummary>("/api/v1/logs/summary"),
+  opsWorkbench: () => request<OpsWorkbenchData>("/api/v1/ops/workbench"),
+  deleteNode: (id: string) => request<{ ok: boolean }>(`/api/v1/nodes/${id}`, { method: "DELETE" }),
+  saveNodeLabels: (id: string, labels: Record<string, unknown>) =>
+    request<WorkstationNode>(`/api/v1/nodes/${id}/labels`, { method: "PATCH", body: JSON.stringify({ labels }) }),
+  isolateNode: (id: string, payload: { reason: string }) =>
+    request<WorkstationNode>(`/api/v1/nodes/${id}/isolate`, { method: "POST", body: JSON.stringify(payload) }),
+  restoreNode: (id: string) =>
+    request<WorkstationNode>(`/api/v1/nodes/${id}/restore`, { method: "POST", body: "{}" }),
+  createJoinToken: (payload: { name: string; os_type: string; node_type: string; expires_in_minutes: number; max_uses: number | null }) =>
+    request<JoinTokenResponse>("/api/v1/nodes/join-token", { method: "POST", body: JSON.stringify(payload) }),
+  joinRecords: () => request<JoinRecord[]>("/api/v1/nodes/join-records"),
+  platformDeployOptions: () => request<PlatformDeployOptions>("/api/v1/platform/deploy/options"),
+  platformDeployPlan: (payload: PlatformDeployPlanRequest) =>
+    request<PlatformDeployPlanResponse>("/api/v1/platform/deploy/plan", { method: "POST", body: JSON.stringify(payload) }),
+  templates: () => request<ServiceTemplate[]>("/api/v1/service-templates"),
+  template: (id: string) => request<ServiceTemplate>(`/api/v1/service-templates/${id}`),
+  services: () => request<ServiceInstance[]>("/api/v1/services"),
+  service: (id: string) => request<ServiceInstance>(`/api/v1/services/${id}`),
+  validateDeploy: (payload: DeployPayload) =>
+    request<DeployValidation>("/api/v1/services/deploy/validate", { method: "POST", body: JSON.stringify(payload) }),
+  deployService: (payload: DeployPayload) =>
+    request<{ task_id: string; service_id: string; status: string }>("/api/v1/services", { method: "POST", body: JSON.stringify(payload) }),
+  serviceAction: (id: string, action: "start" | "stop" | "restart") =>
+    request<{ task_id?: string; status?: string }>(`/api/v1/services/${id}/${action}`, { method: "POST", body: "{}" }),
+  deleteService: (id: string) => request<{ task_id?: string; status?: string }>(`/api/v1/services/${id}`, { method: "DELETE" }),
+  serviceLogs: (id: string, tail = 100) => request<ServiceLogs>(`/api/v1/services/${id}/logs?tail=${tail}`),
+  serviceEvents: (id: string) => request<ServiceEvent[]>(`/api/v1/services/${id}/events`),
+  tasks: () => request<DeployTask[]>("/api/v1/tasks"),
+  task: (id: string) => request<DeployTask>(`/api/v1/tasks/${id}`),
+  computeTaskTemplates: () => request<ComputeTaskTemplate[]>("/api/v1/compute-task-templates"),
+  computeSchedulerPolicy: () => request<ComputeSchedulerPolicyResponse>("/api/v1/compute-scheduler/policy"),
+  updateComputeSchedulerPolicy: (payload: ComputeSchedulerPolicy) =>
+    request<ComputeSchedulerPolicyResponse>("/api/v1/compute-scheduler/policy", { method: "PUT", body: JSON.stringify(payload) }),
+  computeReservations: () => request<ComputeReservationListResponse>("/api/v1/compute-scheduler/reservations"),
+  nodeComputeReservations: (id: string) => request<ComputeReservationListResponse>(`/api/v1/nodes/${id}/compute-reservations`),
+  computePools: () => request<ComputePoolListResponse>("/api/v1/compute-pools"),
+  computePoolDetail: (id: string) => request<ComputePoolDetailResponse>(`/api/v1/compute-pools/${id}`),
+  createComputePool: (payload: Partial<ComputePool>) =>
+    request<ComputePoolDetailResponse>("/api/v1/compute-pools", { method: "POST", body: JSON.stringify(payload) }),
+  updateComputePool: (id: string, payload: Partial<ComputePool>) =>
+    request<ComputePoolDetailResponse>(`/api/v1/compute-pools/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteComputePool: (id: string) => request<{ ok: boolean }>(`/api/v1/compute-pools/${id}`, { method: "DELETE" }),
+  updateComputePoolNodes: (id: string, node_ids: string[]) =>
+    request<ComputePoolDetailResponse>(`/api/v1/compute-pools/${id}/nodes`, { method: "PUT", body: JSON.stringify({ node_ids }) }),
+  computeQueues: () => request<ComputeQueueListResponse>("/api/v1/compute-queues"),
+  computeQueueDetail: (id: string) => request<ComputeQueue>(`/api/v1/compute-queues/${id}`),
+  createComputeQueue: (payload: Partial<ComputeQueue>) =>
+    request<ComputeQueue>("/api/v1/compute-queues", { method: "POST", body: JSON.stringify(payload) }),
+  updateComputeQueue: (id: string, payload: Partial<ComputeQueue>) =>
+    request<ComputeQueue>(`/api/v1/compute-queues/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteComputeQueue: (id: string) => request<{ ok: boolean }>(`/api/v1/compute-queues/${id}`, { method: "DELETE" }),
+  pauseComputeQueue: (id: string) => request<ComputeQueue>(`/api/v1/compute-queues/${id}/pause`, { method: "POST", body: "{}" }),
+  resumeComputeQueue: (id: string) => request<ComputeQueue>(`/api/v1/compute-queues/${id}/resume`, { method: "POST", body: "{}" }),
+  computeQuotas: () => request<ComputeQuotaListResponse>("/api/v1/compute-quotas"),
+  computeQuotaDetail: (id: string) => request<ComputeQuotaPolicy>(`/api/v1/compute-quotas/${id}`),
+  createComputeQuota: (payload: Partial<ComputeQuotaPolicy>) =>
+    request<ComputeQuotaPolicy>("/api/v1/compute-quotas", { method: "POST", body: JSON.stringify(payload) }),
+  updateComputeQuota: (id: string, payload: Partial<ComputeQuotaPolicy>) =>
+    request<ComputeQuotaPolicy>(`/api/v1/compute-quotas/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteComputeQuota: (id: string) => request<{ ok: boolean }>(`/api/v1/compute-quotas/${id}`, { method: "DELETE" }),
+  computeTaskOverview: () => request<ComputeTaskOverview>("/api/v1/compute-tasks/overview"),
+  computeTasks: () => request<ComputeTask[]>("/api/v1/compute-tasks"),
+  computeTask: (id: string) => request<ComputeTask>(`/api/v1/compute-tasks/${id}`),
+  validateComputeTask: (payload: ComputeTaskPayload) =>
+    request<ComputeTaskValidation>("/api/v1/compute-tasks/validate", { method: "POST", body: JSON.stringify(payload) }),
+  createComputeTask: (payload: ComputeTaskPayload) =>
+    request<ComputeTask>("/api/v1/compute-tasks", { method: "POST", body: JSON.stringify(payload) }),
+  cancelComputeTask: (id: string) => request<ComputeTask>(`/api/v1/compute-tasks/${id}/cancel`, { method: "POST", body: "{}" }),
+  updateComputeTaskPriority: (id: string, payload: { priority: number }) =>
+    request<ComputeTask>(`/api/v1/compute-tasks/${id}/priority`, { method: "POST", body: JSON.stringify(payload) }),
+  retryComputeTask: (id: string, payload: { parameters?: Record<string, unknown> } = {}) =>
+    request<ComputeTask>(`/api/v1/compute-tasks/${id}/retry`, { method: "POST", body: JSON.stringify(payload) }),
+  deleteComputeTask: (id: string) => request<{ ok: boolean }>(`/api/v1/compute-tasks/${id}`, { method: "DELETE" }),
+  computeTaskLogs: (id: string, tail = 100) => request<ComputeTaskLogs>(`/api/v1/compute-tasks/${id}/logs?tail=${tail}`)
+};

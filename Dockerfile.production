@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1.7
+
+ARG NODE_VERSION=22-bookworm
+ARG GO_VERSION=1.25-bookworm
+ARG K3S_VERSION=v1.35.5+k3s1
+
+FROM node:${NODE_VERSION} AS frontend-build
+WORKDIR /src
+COPY package.json ./
+COPY frontend/package*.json frontend/
+RUN npm ci --prefix frontend
+COPY frontend frontend
+RUN npm run build --prefix frontend
+
+FROM golang:${GO_VERSION} AS server-build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+COPY migrations migrations
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/workstation-server ./cmd/workstation-server
+
+FROM golang:${GO_VERSION} AS agent-build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agents/workstation-agent-linux-amd64 ./cmd/workstation-agent
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agents/workstation-agent-windows-amd64.exe ./cmd/workstation-agent
+
+FROM debian:bookworm-slim
+ARG K3S_VERSION=v1.35.5+k3s1
+WORKDIR /app
+ENV PORT=63382
+ENV WORKSTATION_ADDR=0.0.0.0:63382
+ENV WORKSTATION_DB=/data/workstation-cfn-go.db
+ENV WORKSTATION_PUBLIC_DIR=/app/frontend/build
+ENV WORKSTATION_K3S_VERSION=${K3S_VERSION}
+ENV WORKSTATION_KUBECONFIG=/data/k3s-kubeconfig.yaml
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /data /app/agents
+COPY --from=server-build /out/workstation-server /app/workstation-server
+COPY --from=agent-build /out/agents /app/agents
+COPY --from=frontend-build /src/frontend/build /app/frontend/build
+COPY migrations /app/migrations
+COPY scripts /app/scripts
+COPY services /app/services
+COPY assets /app/assets
+COPY docs /app/docs
+RUN chmod +x /app/workstation-server /app/agents/workstation-agent-linux-amd64 \
+  && find /app/scripts -name "*.sh" -exec chmod +x {} \; \
+  && if [ -f "/app/assets/k3s/${K3S_VERSION}/k3s-linux-amd64" ]; then \
+    chmod +x "/app/assets/k3s/${K3S_VERSION}/k3s-linux-amd64"; \
+    ln -sf "/app/assets/k3s/${K3S_VERSION}/k3s-linux-amd64" /usr/local/bin/kubectl; \
+  fi
+EXPOSE 63382
+VOLUME ["/data"]
+ENTRYPOINT ["/app/workstation-server"]

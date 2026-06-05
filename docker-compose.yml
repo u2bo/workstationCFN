@@ -1,0 +1,16 @@
+services:
+  workstation-cfn:
+    build: .
+    image: workstation-cfn:latest
+    ports:
+      - "63382:63382"
+    environment:
+      WORKSTATION_ADDR: "0.0.0.0:63382"
+      WORKSTATION_DB: "/data/workstation-cfn-go.db"
+      WORKSTATION_PUBLIC_DIR: "/app/frontend/build"
+    volumes:
+      - workstation-cfn-data:/data
+    restart: unless-stopped
+
+volumes:
+  workstation-cfn-data:

@@ -1,0 +1,36 @@
+# Dependency folders
+node_modules/
+frontend/node_modules/
+
+# Build outputs
+frontend/build/
+frontend/dist/
+dist/
+build/
+*.tsbuildinfo
+
+# Go local caches and binaries
+.cache/
+.gocache/
+.tmp/
+*.exe
+*.test
+
+# Runtime data and logs
+data/
+runtime-logs/
+server.out.log
+server.err.log
+*.log
+
+# Generated packages and temporary outputs
+exports/
+outputs/
+.tmp-tests/
+.superpowers/
+
+# Local editor and OS files
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

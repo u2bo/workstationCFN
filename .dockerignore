@@ -1,0 +1,14 @@
+.cache
+.git
+.superpowers
+.tmp-tests
+data
+exports
+runtime-logs
+server*.log
+frontend/build
+frontend/dist
+frontend/node_modules
+node_modules
+*.err.log
+*.out.log

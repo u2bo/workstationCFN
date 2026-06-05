@@ -1,0 +1,104 @@
+package compute
+
+import (
+	"context"
+
+	serverShared "workstation-cfn/internal/server/shared"
+
+)
+
+type PoolResourceSummaryNode struct {
+	ID              string
+	Status          string
+	SchedulingState string
+	NodeRole        string
+	SchedulerReady  bool
+}
+
+func DerivePoolResourceSummaryNode(id, status, schedulingState, nodeRole string, k8sReady bool, schedulerStatus map[string]any) PoolResourceSummaryNode {
+	return PoolResourceSummaryNode{
+		ID:              id,
+		Status:          status,
+		SchedulingState: schedulingState,
+		NodeRole:        nodeRole,
+		SchedulerReady:  serverShared.SchedulerReadyForWorkloads(k8sReady, serverShared.StringValue(schedulerStatus["status"])),
+	}
+}
+
+type PoolResourceSummaryRuntime struct {
+	CountActiveTasks  func(context.Context, string) (int64, error)
+	NodeCapacity      func(context.Context, string) (NodeCapacityRecord, error)
+	ReservationUsage  func(context.Context, string) (ReservationUsageRecord, error)
+}
+
+func NewDBPoolResourceSummaryRuntime(dbBackedCount func(context.Context, string) (int64, error), dbBackedCapacity func(context.Context, string) (NodeCapacityRecord, error), dbBackedUsage func(context.Context, string) (ReservationUsageRecord, error)) PoolResourceSummaryRuntime {
+	return PoolResourceSummaryRuntime{
+		CountActiveTasks: dbBackedCount,
+		NodeCapacity:     dbBackedCapacity,
+		ReservationUsage: dbBackedUsage,
+	}
+}
+
+func (r PoolResourceSummaryRuntime) Summarize(ctx context.Context, poolID string, nodes []PoolResourceSummaryNode) (map[string]any, error) {
+	summary := map[string]any{
+		"node_count":             int64(len(nodes)),
+		"online_node_count":      int64(0),
+		"schedulable_node_count": int64(0),
+		"total_gpu_count":        int64(0),
+		"total_npu_count":        int64(0),
+		"reserved_cpu_milli":     int64(0),
+		"reserved_memory_bytes":  int64(0),
+		"reserved_gpu_count":     int64(0),
+		"reserved_npu_count":     int64(0),
+		"active_task_count":      int64(0),
+	}
+	for _, node := range nodes {
+		if node.Status == "online" {
+			summary["online_node_count"] = summary["online_node_count"].(int64) + 1
+		}
+		if node.Status == "online" && node.SchedulingState == "active" && !serverShared.IsControlPlaneRole(node.NodeRole) && node.SchedulerReady {
+			summary["schedulable_node_count"] = summary["schedulable_node_count"].(int64) + 1
+		}
+		capacity, err := r.nodeCapacity(ctx, node.ID)
+		if err != nil {
+			return nil, err
+		}
+		summary["total_gpu_count"] = summary["total_gpu_count"].(int64) + capacity.GPUCount
+		summary["total_npu_count"] = summary["total_npu_count"].(int64) + capacity.NPUCount
+		usage, err := r.reservationUsage(ctx, node.ID)
+		if err != nil {
+			return nil, err
+		}
+		summary["reserved_cpu_milli"] = summary["reserved_cpu_milli"].(int64) + usage.CPUMilli
+		summary["reserved_memory_bytes"] = summary["reserved_memory_bytes"].(int64) + usage.MemoryBytes
+		summary["reserved_gpu_count"] = summary["reserved_gpu_count"].(int64) + usage.GPUCount
+		summary["reserved_npu_count"] = summary["reserved_npu_count"].(int64) + usage.NPUCount
+	}
+	activeTasks, err := r.countActiveTasks(ctx, poolID)
+	if err != nil {
+		return nil, err
+	}
+	summary["active_task_count"] = activeTasks
+	return summary, nil
+}
+
+func (r PoolResourceSummaryRuntime) countActiveTasks(ctx context.Context, poolID string) (int64, error) {
+	if r.CountActiveTasks == nil {
+		return 0, nil
+	}
+	return r.CountActiveTasks(ctx, poolID)
+}
+
+func (r PoolResourceSummaryRuntime) nodeCapacity(ctx context.Context, nodeID string) (NodeCapacityRecord, error) {
+	if r.NodeCapacity == nil {
+		return NodeCapacityRecord{}, nil
+	}
+	return r.NodeCapacity(ctx, nodeID)
+}
+
+func (r PoolResourceSummaryRuntime) reservationUsage(ctx context.Context, nodeID string) (ReservationUsageRecord, error) {
+	if r.ReservationUsage == nil {
+		return ReservationUsageRecord{}, nil
+	}
+	return r.ReservationUsage(ctx, nodeID)
+}

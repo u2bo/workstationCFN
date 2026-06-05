@@ -1,0 +1,364 @@
+package nodes
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+)
+
+type NodeAcceleratorRecord struct {
+	ID                 string
+	Type               string
+	Vendor             string
+	Model              string
+	DeviceIndex        *int64
+	UUID               string
+	MemoryTotalBytes   *int64
+	MemoryUsedBytes    *int64
+	UtilizationPercent *float64
+	TemperatureCelsius *float64
+	PowerWatts         *float64
+	DriverVersion      string
+	RuntimeVersion     string
+}
+
+type NodeDiagnosticRecord struct {
+	Key       string
+	Status    string
+	Severity  string
+	Message   string
+	Raw       map[string]any
+	CheckedAt int64
+}
+
+type NodeMetricRecord struct {
+	CPUUsagePercent  *float64
+	MemoryTotalBytes *int64
+	MemoryUsedBytes  *int64
+	DiskTotalBytes   *int64
+	DiskUsedBytes    *int64
+	CollectedAt      int64
+}
+
+type NodeSummaryRecord struct {
+	ID     string
+	Name   string
+	Status string
+	IP     string
+}
+
+type NodeRecord struct {
+	ID              string
+	Name            string
+	Hostname        string
+	IP              string
+	OS              string
+	OSVersion       string
+	Arch            string
+	NodeType        string
+	NodeRole        string
+	Status          string
+	LabelsJSON      string
+	K8sNodeName     string
+	K8sReady        int64
+	AgentVersion    string
+	AgentOnline     int64
+	AgentTokenHash  string
+	LastHeartbeatAt *int64
+	JoinedAt        *int64
+	SchedulingState string
+	IsolationReason string
+	IsolatedAt      *int64
+	IsolatedBy      string
+	CreatedAt       int64
+	UpdatedAt       int64
+}
+
+type NodeResourceAverages struct {
+	AvgCPUUsage    *float64
+	AvgMemoryUsage *float64
+	AvgDiskUsage   *float64
+}
+
+func ListNodes(sqlDB *sql.DB) ([]NodeRecord, error) {
+	rows, err := sqlDB.Query(`
+SELECT id, name, hostname, ip, os, os_version, arch, node_type, node_role, status, labels_json,
+       k8s_node_name, k8s_ready, agent_version, agent_online, agent_token_hash,
+       last_heartbeat_at, joined_at, scheduling_state, isolation_reason, isolated_at,
+       isolated_by, created_at, updated_at
+FROM nodes
+ORDER BY created_at DESC
+`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NodeRecord{}
+	for rows.Next() {
+		item, err := scanNodeRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func GetNode(sqlDB *sql.DB, nodeID string) (NodeRecord, error) {
+	row := sqlDB.QueryRow(`
+SELECT id, name, hostname, ip, os, os_version, arch, node_type, node_role, status, labels_json,
+       k8s_node_name, k8s_ready, agent_version, agent_online, agent_token_hash,
+       last_heartbeat_at, joined_at, scheduling_state, isolation_reason, isolated_at,
+       isolated_by, created_at, updated_at
+FROM nodes
+WHERE id = ?
+`, nodeID)
+	return scanNodeRecord(row)
+}
+
+func UpdateNodeLabels(sqlDB *sql.DB, nodeID string, labelsJSON string, updatedAt int64) error {
+	result, err := sqlDB.Exec(`UPDATE nodes SET labels_json = ?, updated_at = ? WHERE id = ?`, labelsJSON, updatedAt, nodeID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func LatestNodeMetric(sqlDB *sql.DB, nodeID string) (NodeMetricRecord, bool, error) {
+	var item NodeMetricRecord
+	var cpu sql.NullFloat64
+	var memoryTotal, memoryUsed, diskTotal, diskUsed, collectedAt sql.NullInt64
+	err := sqlDB.QueryRow(`SELECT cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at FROM node_metrics WHERE node_id=? ORDER BY collected_at DESC LIMIT 1`, nodeID).Scan(&cpu, &memoryTotal, &memoryUsed, &diskTotal, &diskUsed, &collectedAt)
+	if err == sql.ErrNoRows {
+		return NodeMetricRecord{}, false, nil
+	}
+	if err != nil {
+		return NodeMetricRecord{}, false, err
+	}
+	item.CPUUsagePercent = nullableFloat64Ptr(cpu)
+	item.MemoryTotalBytes = nullableInt64Ptr(memoryTotal)
+	item.MemoryUsedBytes = nullableInt64Ptr(memoryUsed)
+	item.DiskTotalBytes = nullableInt64Ptr(diskTotal)
+	item.DiskUsedBytes = nullableInt64Ptr(diskUsed)
+	item.CollectedAt = nullInt(collectedAt)
+	return item, true, nil
+}
+
+func LatestNodeResourceAverages(sqlDB *sql.DB) (NodeResourceAverages, error) {
+	rows, err := sqlDB.Query(`
+SELECT cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes
+FROM node_metrics metric
+WHERE metric.id = (
+  SELECT id FROM node_metrics
+  WHERE node_id = metric.node_id
+  ORDER BY collected_at DESC
+  LIMIT 1
+)`)
+	if err != nil {
+		return NodeResourceAverages{}, err
+	}
+	defer rows.Close()
+
+	cpuTotal, cpuCount := 0.0, 0
+	memoryTotal, memoryCount := 0.0, 0
+	diskTotal, diskCount := 0.0, 0
+	for rows.Next() {
+		var cpu, memTotal, memUsed, diskTotalBytes, diskUsed sql.NullFloat64
+		if err := rows.Scan(&cpu, &memTotal, &memUsed, &diskTotalBytes, &diskUsed); err != nil {
+			continue
+		}
+		if cpu.Valid {
+			cpuTotal += cpu.Float64
+			cpuCount++
+		}
+		if memTotal.Valid && memUsed.Valid && memTotal.Float64 > 0 {
+			memoryTotal += (memUsed.Float64 / memTotal.Float64) * 100
+			memoryCount++
+		}
+		if diskTotalBytes.Valid && diskUsed.Valid && diskTotalBytes.Float64 > 0 {
+			diskTotal += (diskUsed.Float64 / diskTotalBytes.Float64) * 100
+			diskCount++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return NodeResourceAverages{}, err
+	}
+	return NodeResourceAverages{
+		AvgCPUUsage:    roundedAveragePtr(cpuTotal, cpuCount),
+		AvgMemoryUsage: roundedAveragePtr(memoryTotal, memoryCount),
+		AvgDiskUsage:   roundedAveragePtr(diskTotal, diskCount),
+	}, nil
+}
+
+func NodeSummaryByID(sqlDB *sql.DB, nodeID string) (NodeSummaryRecord, bool, error) {
+	var item NodeSummaryRecord
+	var ip sql.NullString
+	err := sqlDB.QueryRow(`SELECT id, name, status, ip FROM nodes WHERE id = ?`, nodeID).Scan(&item.ID, &item.Name, &item.Status, &ip)
+	if err == sql.ErrNoRows {
+		return NodeSummaryRecord{}, false, nil
+	}
+	if err != nil {
+		return NodeSummaryRecord{}, false, err
+	}
+	item.IP = nullString(ip)
+	return item, true, nil
+}
+
+func NodeRoleByID(sqlDB *sql.DB, nodeID string) (string, bool, error) {
+	var role string
+	err := sqlDB.QueryRow(`SELECT node_role FROM nodes WHERE id = ?`, nodeID).Scan(&role)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return role, true, nil
+}
+
+func ListNodeAccelerators(sqlDB *sql.DB, nodeID string) ([]NodeAcceleratorRecord, error) {
+	rows, err := sqlDB.Query(`SELECT a.id, a.type, a.vendor, a.model, a.device_index, a.uuid, a.memory_total_bytes, a.driver_version, a.runtime_version, am.utilization_percent, am.memory_used_bytes, am.temperature_celsius, am.power_watts FROM accelerators a LEFT JOIN accelerator_metrics am ON am.id = (SELECT id FROM accelerator_metrics WHERE accelerator_id=a.id ORDER BY collected_at DESC LIMIT 1) WHERE a.node_id=? ORDER BY a.device_index`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NodeAcceleratorRecord{}
+	for rows.Next() {
+		var item NodeAcceleratorRecord
+		var vendor, model, uuid, driver, runtime sql.NullString
+		var deviceIndex, memoryTotal, memoryUsed sql.NullInt64
+		var utilization, temperature, power sql.NullFloat64
+		if err := rows.Scan(
+			&item.ID,
+			&item.Type,
+			&vendor,
+			&model,
+			&deviceIndex,
+			&uuid,
+			&memoryTotal,
+			&driver,
+			&runtime,
+			&utilization,
+			&memoryUsed,
+			&temperature,
+			&power,
+		); err != nil {
+			return nil, err
+		}
+		item.Vendor = nullString(vendor)
+		item.Model = nullString(model)
+		item.DeviceIndex = nullableInt64Ptr(deviceIndex)
+		item.UUID = nullString(uuid)
+		item.MemoryTotalBytes = nullableInt64Ptr(memoryTotal)
+		item.MemoryUsedBytes = nullableInt64Ptr(memoryUsed)
+		item.UtilizationPercent = nullableFloat64Ptr(utilization)
+		item.TemperatureCelsius = nullableFloat64Ptr(temperature)
+		item.PowerWatts = nullableFloat64Ptr(power)
+		item.DriverVersion = nullString(driver)
+		item.RuntimeVersion = nullString(runtime)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func ListNodeDiagnostics(sqlDB *sql.DB, nodeID string) ([]NodeDiagnosticRecord, error) {
+	rows, err := sqlDB.Query(`SELECT check_key, status, severity, message, raw_json, checked_at FROM node_diagnostics WHERE node_id=? ORDER BY checked_at DESC`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NodeDiagnosticRecord{}
+	for rows.Next() {
+		var item NodeDiagnosticRecord
+		var rawJSON sql.NullString
+		if err := rows.Scan(&item.Key, &item.Status, &item.Severity, &item.Message, &rawJSON, &item.CheckedAt); err != nil {
+			return nil, err
+		}
+		item.Raw = map[string]any{}
+		if rawJSON.Valid && strings.TrimSpace(rawJSON.String) != "" {
+			_ = json.Unmarshal([]byte(rawJSON.String), &item.Raw)
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func scanNodeRecord(scanner interface{ Scan(dest ...any) error }) (NodeRecord, error) {
+	var item NodeRecord
+	var hostname, ip, osValue, osVersion, arch, k3sNodeName, agentVersion, agentTokenHash sql.NullString
+	var lastHeartbeatAt, joinedAt, isolatedAt sql.NullInt64
+	var isolationReason, isolatedBy sql.NullString
+	if err := scanner.Scan(
+		&item.ID,
+		&item.Name,
+		&hostname,
+		&ip,
+		&osValue,
+		&osVersion,
+		&arch,
+		&item.NodeType,
+		&item.NodeRole,
+		&item.Status,
+		&item.LabelsJSON,
+		&k3sNodeName,
+		&item.K8sReady,
+		&agentVersion,
+		&item.AgentOnline,
+		&agentTokenHash,
+		&lastHeartbeatAt,
+		&joinedAt,
+		&item.SchedulingState,
+		&isolationReason,
+		&isolatedAt,
+		&isolatedBy,
+		&item.CreatedAt,
+		&item.UpdatedAt,
+	); err != nil {
+		return NodeRecord{}, err
+	}
+	item.Hostname = nullString(hostname)
+	item.IP = nullString(ip)
+	item.OS = nullString(osValue)
+	item.OSVersion = nullString(osVersion)
+	item.Arch = nullString(arch)
+	item.K8sNodeName = nullString(k3sNodeName)
+	item.AgentVersion = nullString(agentVersion)
+	item.AgentTokenHash = nullString(agentTokenHash)
+	item.LastHeartbeatAt = nullableInt64Ptr(lastHeartbeatAt)
+	item.JoinedAt = nullableInt64Ptr(joinedAt)
+	item.IsolationReason = nullString(isolationReason)
+	item.IsolatedAt = nullableInt64Ptr(isolatedAt)
+	item.IsolatedBy = nullString(isolatedBy)
+	return item, nil
+}
+
+func nullableInt64Ptr(value sql.NullInt64) *int64 {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Int64
+	return &result
+}
+
+func nullableFloat64Ptr(value sql.NullFloat64) *float64 {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Float64
+	return &result
+}
+
+func roundedAveragePtr(total float64, count int) *float64 {
+	if count == 0 {
+		return nil
+	}
+	value := float64(int((total/float64(count))*10)) / 10
+	return &value
+}

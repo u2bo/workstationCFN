@@ -1,0 +1,232 @@
+package nodes
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+)
+
+type AgentHeartbeatReport struct {
+	HeartbeatID   string
+	NodeID        string
+	AgentVersion  string
+	ReportedIP    string
+	Status        string
+	PayloadJSON   string
+	Hostname      string
+	OS            string
+	OSVersion     string
+	Arch          string
+	NodeType      string
+	CollectedAtMs int64
+}
+
+type AgentMetricsReport struct {
+	MetricID         string
+	NodeID           string
+	CPUUsagePercent  float64
+	MemoryTotalBytes int64
+	MemoryUsedBytes  int64
+	DiskTotalBytes   int64
+	DiskUsedBytes    int64
+	CollectedAtMs    int64
+}
+
+type AgentAcceleratorReport struct {
+	NodeID        string
+	CollectedAtMs int64
+	Accelerators  []AgentAccelerator
+}
+
+type AgentAccelerator struct {
+	AcceleratorID      string
+	MetricID           string
+	Type               string
+	Vendor             string
+	Model              string
+	DeviceIndex        int64
+	UUID               string
+	MemoryTotalBytes   int64
+	DriverVersion      string
+	RuntimeVersion     string
+	UtilizationPercent float64
+	MemoryUsedBytes    int64
+	TemperatureCelsius float64
+	PowerWatts         float64
+}
+
+type AgentDiagnosticReport struct {
+	NodeID      string
+	CheckedAtMs int64
+	Diagnostics []AgentDiagnostic
+}
+
+type AgentDiagnostic struct {
+	DiagnosticID string
+	Key          string
+	Status       string
+	Severity     string
+	Message      string
+	RawJSON      string
+}
+
+func RecordAgentHeartbeat(sqlDB *sql.DB, req AgentHeartbeatReport) error {
+	if strings.TrimSpace(req.HeartbeatID) == "" {
+		return fmt.Errorf("heartbeat id is required")
+	}
+	if strings.TrimSpace(req.NodeID) == "" {
+		return fmt.Errorf("node id is required")
+	}
+	if req.CollectedAtMs <= 0 {
+		return fmt.Errorf("collected at millis is required")
+	}
+	tx, err := sqlDB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	status := firstNonEmpty(strings.TrimSpace(req.Status), "ok")
+	if _, err = tx.Exec(`INSERT INTO node_heartbeats (id, node_id, agent_version, reported_ip, status, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		req.HeartbeatID,
+		req.NodeID,
+		req.AgentVersion,
+		req.ReportedIP,
+		status,
+		req.PayloadJSON,
+		req.CollectedAtMs,
+	); err != nil {
+		return err
+	}
+	nodeType := ""
+	if strings.TrimSpace(req.NodeType) != "" {
+		nodeType = NormalizeNodeType(req.NodeType)
+	}
+	if _, err = tx.Exec(`UPDATE nodes SET agent_online = 1, status = 'online', agent_version = ?, ip = COALESCE(NULLIF(?, ''), ip), hostname = COALESCE(NULLIF(?, ''), hostname), os = COALESCE(NULLIF(?, ''), os), os_version = COALESCE(NULLIF(?, ''), os_version), arch = COALESCE(NULLIF(?, ''), arch), node_type = COALESCE(NULLIF(?, ''), node_type), last_heartbeat_at = ?, updated_at = ? WHERE id = ?`,
+		req.AgentVersion,
+		req.ReportedIP,
+		req.Hostname,
+		req.OS,
+		req.OSVersion,
+		req.Arch,
+		nodeType,
+		req.CollectedAtMs,
+		req.CollectedAtMs,
+		req.NodeID,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func RecordAgentMetrics(sqlDB *sql.DB, req AgentMetricsReport) error {
+	if strings.TrimSpace(req.MetricID) == "" {
+		return fmt.Errorf("metric id is required")
+	}
+	if strings.TrimSpace(req.NodeID) == "" {
+		return fmt.Errorf("node id is required")
+	}
+	if req.CollectedAtMs <= 0 {
+		return fmt.Errorf("collected at millis is required")
+	}
+	_, err := sqlDB.Exec(`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		req.MetricID,
+		req.NodeID,
+		req.CPUUsagePercent,
+		req.MemoryTotalBytes,
+		req.MemoryUsedBytes,
+		req.DiskTotalBytes,
+		req.DiskUsedBytes,
+		req.CollectedAtMs,
+		req.CollectedAtMs,
+	)
+	return err
+}
+
+func RecordAgentAccelerators(sqlDB *sql.DB, req AgentAcceleratorReport) error {
+	if strings.TrimSpace(req.NodeID) == "" {
+		return fmt.Errorf("node id is required")
+	}
+	if req.CollectedAtMs <= 0 {
+		return fmt.Errorf("collected at millis is required")
+	}
+	for _, accelerator := range req.Accelerators {
+		if strings.TrimSpace(accelerator.AcceleratorID) == "" {
+			return fmt.Errorf("accelerator id is required")
+		}
+		if strings.TrimSpace(accelerator.MetricID) == "" {
+			return fmt.Errorf("accelerator metric id is required")
+		}
+		uuid := strings.TrimSpace(accelerator.UUID)
+		if uuid == "" {
+			uuid = fmt.Sprintf("%s-%v", req.NodeID, accelerator.DeviceIndex)
+		}
+		if _, err := sqlDB.Exec(`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, driver_version, runtime_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, uuid) DO UPDATE SET type=excluded.type, vendor=excluded.vendor, model=excluded.model, device_index=excluded.device_index, memory_total_bytes=excluded.memory_total_bytes, driver_version=excluded.driver_version, runtime_version=excluded.runtime_version, updated_at=excluded.updated_at`,
+			accelerator.AcceleratorID,
+			req.NodeID,
+			accelerator.Type,
+			accelerator.Vendor,
+			accelerator.Model,
+			accelerator.DeviceIndex,
+			uuid,
+			accelerator.MemoryTotalBytes,
+			accelerator.DriverVersion,
+			accelerator.RuntimeVersion,
+			req.CollectedAtMs,
+			req.CollectedAtMs,
+		); err != nil {
+			return err
+		}
+		var storedID string
+		if err := sqlDB.QueryRow(`SELECT id FROM accelerators WHERE node_id = ? AND uuid = ?`, req.NodeID, uuid).Scan(&storedID); err != nil {
+			return err
+		}
+		if _, err := sqlDB.Exec(`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			accelerator.MetricID,
+			storedID,
+			req.NodeID,
+			accelerator.UtilizationPercent,
+			accelerator.MemoryUsedBytes,
+			accelerator.TemperatureCelsius,
+			accelerator.PowerWatts,
+			req.CollectedAtMs,
+			req.CollectedAtMs,
+		); err != nil {
+			return err
+		}
+	}
+	_, err := sqlDB.Exec(`UPDATE nodes SET updated_at = ? WHERE id = ?`, req.CollectedAtMs, req.NodeID)
+	return err
+}
+
+func RecordAgentDiagnostics(sqlDB *sql.DB, req AgentDiagnosticReport) error {
+	if strings.TrimSpace(req.NodeID) == "" {
+		return fmt.Errorf("node id is required")
+	}
+	if req.CheckedAtMs <= 0 {
+		return fmt.Errorf("checked at millis is required")
+	}
+	for _, diagnostic := range req.Diagnostics {
+		if strings.TrimSpace(diagnostic.DiagnosticID) == "" {
+			return fmt.Errorf("diagnostic id is required")
+		}
+		_, err := sqlDB.Exec(`INSERT INTO node_diagnostics (id, node_id, check_key, status, severity, message, raw_json, checked_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, check_key) DO UPDATE SET status=excluded.status, severity=excluded.severity, message=excluded.message, raw_json=excluded.raw_json, checked_at=excluded.checked_at, created_at=excluded.created_at`,
+			diagnostic.DiagnosticID,
+			req.NodeID,
+			diagnostic.Key,
+			diagnostic.Status,
+			firstNonEmpty(strings.TrimSpace(diagnostic.Severity), "info"),
+			diagnostic.Message,
+			diagnostic.RawJSON,
+			req.CheckedAtMs,
+			req.CheckedAtMs,
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

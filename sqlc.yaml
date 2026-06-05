@@ -1,0 +1,29 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema:
+      - "migrations/0001_init_schema.sql"
+      - "migrations/0002_auth_rbac_jwt_refresh.sql"
+      - "migrations/0003_node_discovery_and_isolation.sql"
+      - "migrations/0004_users_description_system_and_user_delete.sql"
+      - "migrations/0005_p1_observability_ops.sql"
+      - "migrations/0006_node_role_and_control_plane.sql"
+      - "migrations/0007_compute_tasks.sql"
+      - "migrations/0008_compute_task_reservations.sql"
+      - "migrations/0009_domestic_default_images.sql"
+      - "migrations/0010_modelscope_bge_defaults.sql"
+      - "migrations/0011_platform_settings.sql"
+      - "migrations/0012_compute_pools.sql"
+      - "migrations/0013_compute_queues.sql"
+      - "migrations/0014_compute_quota_policies.sql"
+    queries:
+      - "internal/db/queries"
+    gen:
+      go:
+        package: "db"
+        out: "internal/db"
+        emit_json_tags: true
+        emit_db_tags: true
+        emit_prepared_queries: false
+        emit_interface: true
+        emit_empty_slices: true

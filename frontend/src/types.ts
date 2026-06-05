@@ -1,0 +1,966 @@
+export type StatusKind =
+  | "online"
+  | "offline"
+  | "joining"
+  | "running"
+  | "stopped"
+  | "abnormal"
+  | "deploying"
+  | "pulling_image"
+  | "starting"
+  | "warming_model"
+  | "passing"
+  | "failing"
+  | "failed"
+  | "succeeded"
+  | "queued"
+  | "blocked"
+  | "scheduling"
+  | "ready"
+  | "not_ready"
+  | "missing"
+  | "unavailable"
+  | "dry_run"
+  | "canceling"
+  | "canceled"
+  | "pending"
+  | "warning"
+  | "unknown"
+  | "deleted"
+  | "isolated"
+  | "active"
+  | "maintenance"
+  | "healthy"
+  | "empty"
+  | "discovered"
+  | "manual"
+  | "invited"
+  | "registered"
+  | "released";
+
+export interface ApiUser {
+  id: string;
+  username: string;
+  display_name?: string;
+  role: string;
+  role_id?: string;
+  role_code?: string;
+  permissions: string[];
+  status?: string;
+  session_id?: string;
+}
+
+export interface BootstrapState {
+  initialized: boolean;
+}
+
+export interface AuthResponse {
+  user: ApiUser;
+  access_token: string;
+  expires_in: number;
+}
+
+export interface ManagedUser {
+  id: string;
+  username: string;
+  display_name: string;
+  description: string;
+  role_id: string;
+  role_code: string;
+  role_name: string;
+  status: string;
+  permissions: string[];
+  is_system: boolean;
+}
+
+export interface ManagedRole {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_builtin: boolean;
+  status: string;
+  permission_version: number;
+  permissions: string[];
+}
+
+export interface MetricSummary {
+  total?: number;
+  online?: number;
+  offline?: number;
+  running?: number;
+  stopped?: number;
+  abnormal?: number;
+  high_load?: number;
+  deploying?: number;
+  joining?: number;
+}
+
+export interface DashboardOverview {
+  control_plane?: {
+    status?: string;
+    k3s_status?: string;
+    last_refreshed_at?: string;
+  };
+  node_health?: MetricSummary;
+  service_health?: MetricSummary;
+  accelerator_summary?: Record<string, unknown>;
+  resource_summary?: Record<string, unknown>;
+  incidents?: Incident[];
+  recent_tasks?: DeployTask[];
+}
+
+export interface Incident {
+  level?: string;
+  type?: string;
+  title?: string;
+  message?: string;
+  created_at?: string | number;
+}
+
+export interface NodeResourceSummary {
+  cpu_usage_percent?: number;
+  memory_usage_percent?: number;
+  disk_usage_percent?: number;
+}
+
+export interface NodeAcceleratorSummary {
+  type?: string;
+  count?: number;
+  gpu_count?: number;
+  npu_count?: number;
+  utilization_percent?: number;
+  memory_used_bytes?: number;
+  memory_total_bytes?: number;
+  max_temperature_celsius?: number;
+  models?: string[];
+}
+
+export interface NodeAccelerator {
+  id: string;
+  type?: string;
+  vendor?: string;
+  model?: string;
+  device_index?: number;
+  uuid?: string;
+  memory_total_bytes?: number;
+  memory_used_bytes?: number;
+  utilization_percent?: number;
+  temperature_celsius?: number;
+  power_watts?: number;
+  driver_version?: string;
+  runtime_version?: string;
+}
+
+export interface NodeDiagnostic {
+  key: string;
+  name?: string;
+  status: StatusKind | string;
+  severity?: string;
+  message?: string;
+  checked_at?: string | number;
+  raw?: unknown;
+}
+
+export interface NodeSchedulerStatus {
+  status?: StatusKind | string;
+  message?: string;
+  cluster_status?: StatusKind | string;
+  cluster_ready?: boolean;
+  node_ready?: boolean;
+  node_name?: string;
+}
+
+export interface NodeOnboardingState {
+  stage?: StatusKind | string;
+  next_action?: string;
+  last_report_id?: string;
+  last_report_status?: StatusKind | string;
+  last_report_summary?: string;
+}
+
+export interface AgentInstallReport {
+  id: string;
+  node_id?: string;
+  candidate_id?: string;
+  join_token_id?: string;
+  hostname?: string;
+  ip?: string;
+  os_type?: string;
+  node_type?: string;
+  phase: string;
+  status: StatusKind | string;
+  summary?: string;
+  checks?: Array<Record<string, unknown>>;
+  logs_excerpt?: string;
+  remediation?: string;
+  started_at?: string | number;
+  finished_at?: string | number;
+  created_at?: string | number;
+}
+
+export interface AgentInstallReportsResponse {
+  items: AgentInstallReport[];
+}
+
+export interface WorkstationNode {
+  id: string;
+  name: string;
+  hostname?: string;
+  ip?: string;
+  os?: string;
+  os_version?: string;
+  arch?: string;
+  status: StatusKind | string;
+  node_type?: string;
+  node_role?: "control-plane" | "worker" | string;
+  pool_id?: string;
+  pool_name?: string;
+  scheduling_state?: string;
+  isolation_reason?: string;
+  isolated_at?: string | number;
+  isolated_by?: string;
+  k8s_node_name?: string;
+  k8s_ready?: boolean;
+  scheduler_status?: NodeSchedulerStatus;
+  onboarding?: NodeOnboardingState;
+  agent_version?: string;
+  last_heartbeat_at?: string | number;
+  labels?: Record<string, unknown>;
+  resource_summary?: NodeResourceSummary;
+  accelerator_summary?: NodeAcceleratorSummary;
+  docker_status?: string;
+  runtime_info?: string;
+  accelerators?: NodeAccelerator[];
+  diagnostics?: NodeDiagnostic[];
+  services?: ServiceInstance[];
+}
+
+export type ComputePoolStatus = "active" | "disabled" | "maintenance";
+export type ComputePoolType = "cpu" | "gpu" | "npu" | "mixed";
+export type SchedulingMode = "auto" | "pool" | "node";
+
+export interface ComputePool {
+  id: string;
+  name: string;
+  description?: string;
+  pool_type: ComputePoolType | string;
+  status: ComputePoolStatus | string;
+  max_active_tasks?: number | null;
+  labels?: Record<string, unknown>;
+  node_count?: number;
+  online_node_count?: number;
+  schedulable_node_count?: number;
+  total_gpu_count?: number;
+  total_npu_count?: number;
+  reserved_cpu_milli?: number;
+  reserved_memory_bytes?: number;
+  reserved_gpu_count?: number;
+  reserved_npu_count?: number;
+  active_task_count?: number;
+  health?: string;
+  nodes?: WorkstationNode[];
+  reservations?: ComputeTaskReservation[];
+  tasks?: ComputeTask[];
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface ComputePoolListResponse {
+  items: ComputePool[];
+  summary?: Record<string, number>;
+}
+
+export interface ComputePoolDetailResponse extends ComputePool {
+  nodes?: WorkstationNode[];
+  reservations?: ComputeTaskReservation[];
+  tasks?: ComputeTask[];
+}
+
+export type ComputeQueueStatus = "active" | "paused";
+
+export interface ComputeQueue {
+  id: string;
+  name: string;
+  description?: string;
+  status: ComputeQueueStatus | string;
+  priority: number;
+  max_active_tasks: number;
+  compute_pool_id?: string;
+  pool_name?: string;
+  is_default?: boolean;
+  queued_task_count?: number;
+  scheduling_task_count?: number;
+  pulling_task_count?: number;
+  running_task_count?: number;
+  active_task_count?: number;
+  failed_task_count?: number;
+  succeeded_task_count?: number;
+  canceled_task_count?: number;
+  blocked_task_count?: number;
+  reservation_summary?: Record<string, number>;
+  waiting_reason_summary?: Record<string, number>;
+  queued_tasks?: ComputeTask[];
+  active_tasks?: ComputeTask[];
+  recent_failed_tasks?: ComputeTask[];
+  recent_succeeded_tasks?: ComputeTask[];
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface ComputeQueueListResponse {
+  items: ComputeQueue[];
+  summary?: Record<string, number>;
+}
+
+export type ComputeQuotaSubjectType = "user";
+export type ComputeQuotaScopeType = "global" | "queue" | "pool";
+export type ComputeQuotaStatus = "active" | "disabled";
+
+export interface ComputeQuotaLimits {
+  max_active_tasks?: number | null;
+  max_queued_tasks?: number | null;
+  max_gpu_count?: number | null;
+  max_npu_count?: number | null;
+  max_cpu_milli?: number | null;
+  max_memory_bytes?: number | null;
+}
+
+export interface ComputeQuotaUsage {
+  active_tasks?: number;
+  queued_tasks?: number;
+  gpu_count?: number;
+  npu_count?: number;
+  cpu_milli?: number;
+  memory_bytes?: number;
+}
+
+export interface ComputeQuotaRemaining {
+  active_tasks?: number | null;
+  queued_tasks?: number | null;
+  gpu_count?: number | null;
+  npu_count?: number | null;
+  cpu_milli?: number | null;
+  memory_bytes?: number | null;
+}
+
+export interface ComputeQuotaBlockedTask {
+  id: string;
+  name: string;
+  status: StatusKind | string;
+  user_id?: string;
+  user_name?: string;
+  queue_id?: string;
+  queue_name?: string;
+  pool_id?: string;
+  pool_name?: string;
+  blocked_by?: string;
+  reason?: string;
+  schedule_result?: Record<string, unknown>;
+  resource_request?: Record<string, unknown>;
+  updated_at?: string | number;
+}
+
+export interface ComputeQuotaPolicy extends ComputeQuotaLimits {
+  id: string;
+  name: string;
+  description?: string;
+  subject_type: ComputeQuotaSubjectType | string;
+  subject_id: string;
+  subject_name?: string;
+  scope_type: ComputeQuotaScopeType | string;
+  queue_id?: string | null;
+  queue_name?: string;
+  pool_id?: string | null;
+  pool_name?: string;
+  limits?: ComputeQuotaLimits;
+  usage?: ComputeQuotaUsage;
+  remaining?: ComputeQuotaRemaining;
+  blocked_tasks?: ComputeQuotaBlockedTask[];
+  warning?: string;
+  status: ComputeQuotaStatus | string;
+  created_by?: string;
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface ComputeQuotaListResponse {
+  items: ComputeQuotaPolicy[];
+  summary?: Record<string, number>;
+}
+
+export interface NodeDiscoveryCandidate {
+  id: string;
+  scan_job_id?: string;
+  source?: string;
+  hostname?: string;
+  ip: string;
+  os_type: string;
+  node_type: string;
+  status: StatusKind | string;
+  reachability?: string;
+  notes?: string;
+  last_error?: string;
+  last_join_token_id?: string;
+  registered_node_id?: string;
+  confidence_score?: number;
+  management_protocol?: string;
+  open_ports?: number[];
+  evidence?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  onboarding?: NodeOnboardingState;
+  last_seen_at?: string | number;
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface DiscoveryScanJob {
+  id: string;
+  subnet: string;
+  node_type: string;
+  status: string;
+  candidate_count: number;
+  scanned_count?: number;
+  failed_count?: number;
+  progress_percent?: number;
+  error_message?: string;
+  cancel_requested_at?: string | number;
+  created_at?: string | number;
+  finished_at?: string | number;
+}
+
+export interface DiscoveryScanJobsResponse {
+  items: DiscoveryScanJob[];
+}
+
+export interface DiscoveryCandidateListResponse {
+  items: NodeDiscoveryCandidate[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
+}
+
+export interface DiscoveryScanResult {
+  job?: DiscoveryScanJob;
+  subnet: string;
+  candidates: NodeDiscoveryCandidate[];
+}
+
+export interface DiscoveryInviteResponse {
+  token: string;
+  join_command: string;
+  candidate: NodeDiscoveryCandidate;
+}
+
+export interface ServiceTemplateParameter {
+  key: string;
+  label: string;
+  type: "string" | "number" | "select" | "url" | "service";
+  required?: boolean;
+  options?: string[];
+}
+
+export interface ServiceTemplate {
+  id: string;
+  name: string;
+  type: string;
+  version?: string;
+  description?: string;
+  default_image?: string;
+  default_port?: number;
+  enabled?: boolean;
+  recommended_device?: Record<string, unknown>;
+  parameters_schema?: ServiceTemplateParameter[];
+  parameters?: ServiceTemplateParameter[];
+  default_values?: Record<string, unknown>;
+  healthcheck?: Record<string, unknown>;
+}
+
+export interface ServiceInstance {
+  id: string;
+  name: string;
+  template_id?: string;
+  template_type?: string;
+  status: StatusKind | string;
+  health_status?: StatusKind | string;
+  node_id?: string;
+  node?: WorkstationNode;
+  pool_id?: string;
+  pool_name?: string;
+  pool?: ComputePool;
+  scheduling_mode?: SchedulingMode | string;
+  image?: string;
+  namespace?: string;
+  workload_name?: string;
+  service_name?: string;
+  access_url?: string;
+  ports?: Array<Record<string, unknown>>;
+  parameters?: Record<string, unknown>;
+  env?: Record<string, unknown>;
+  resource_summary?: Record<string, unknown>;
+  last_error?: string;
+  created_at?: string | number;
+  updated_at?: string | number;
+  events?: ServiceEvent[];
+}
+
+export interface ServiceEvent {
+  id?: string;
+  reason?: string;
+  message?: string;
+  severity?: string;
+  created_at?: string | number;
+}
+
+export interface DeployTask {
+  id: string;
+  name?: string;
+  service_id?: string;
+  action?: string;
+  type?: string;
+  target_type?: string;
+  target_id?: string;
+  status?: StatusKind | string;
+  progress_percent?: number;
+  current_step?: string;
+  error_code?: string;
+  error_message?: string;
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface ComputeTaskTemplateParameter {
+  key: string;
+  label: string;
+  type: "string" | "number" | "select" | "url" | "service" | "boolean" | "textarea";
+  required?: boolean;
+  options?: string[];
+  help?: string;
+  placeholder?: string;
+}
+
+export interface ComputeTaskTemplate {
+  id: string;
+  name: string;
+  type: string;
+  version?: string;
+  description?: string;
+  default_image: string;
+  parameters_schema?: ComputeTaskTemplateParameter[];
+  default_values?: Record<string, unknown>;
+  resource_requirements?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface ComputeTaskEvent {
+  id: string;
+  task_id: string;
+  run_id?: string;
+  severity: string;
+  reason: string;
+  message: string;
+  payload?: Record<string, unknown>;
+  created_at?: string | number;
+}
+
+export interface ComputeTaskRun {
+  id: string;
+  task_id: string;
+  attempt: number;
+  status: StatusKind | string;
+  runner_type: string;
+  external_job_id?: string;
+  node_id?: string;
+  started_at?: string | number;
+  finished_at?: string | number;
+  result?: Record<string, unknown>;
+  error_code?: string;
+  error_message?: string;
+  created_at?: string | number;
+}
+
+export interface ComputeTaskLogLine {
+  id: string;
+  task_id: string;
+  run_id?: string;
+  source: string;
+  message: string;
+  created_at?: string | number;
+}
+
+export interface ComputeTaskReservation {
+  id: string;
+  task_id: string;
+  run_id?: string;
+  node_id: string;
+  status: StatusKind | string;
+  cpu_milli?: number;
+  memory_bytes?: number;
+  gpu_count?: number;
+  npu_count?: number;
+  reason?: string;
+  reserved_at?: string | number;
+  released_at?: string | number;
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface ComputeTask {
+  id: string;
+  name: string;
+  template_id: string;
+  template_name?: string;
+  task_type: string;
+  node_id?: string;
+  node?: Pick<WorkstationNode, "id" | "name" | "node_type" | "node_role" | "status">;
+  pool_id?: string;
+  pool_name?: string;
+  pool?: ComputePool;
+  queue_id?: string;
+  queue_name?: string;
+  queue_status?: string;
+  queue?: ComputeQueue;
+  scheduling_mode?: SchedulingMode | string;
+  status: StatusKind | string;
+  priority: number;
+  image: string;
+  command?: string[];
+  env?: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+  resource_request?: Record<string, unknown>;
+  schedule_result?: Record<string, unknown>;
+  runner_type?: string;
+  external_job_id?: string;
+  queue_position?: number;
+  queue_wait_seconds?: number;
+  reservation?: ComputeTaskReservation;
+  reservation_summary?: Record<string, unknown>;
+  progress_percent?: number;
+  current_step?: string;
+  error_code?: string;
+  error_message?: string;
+  created_by?: string;
+  created_at?: string | number;
+  updated_at?: string | number;
+  queued_at?: string | number;
+  scheduled_at?: string | number;
+  started_at?: string | number;
+  finished_at?: string | number;
+  runs?: ComputeTaskRun[];
+  events?: ComputeTaskEvent[];
+  reservations?: ComputeTaskReservation[];
+}
+
+export interface ComputeTaskPayload {
+  name?: string;
+  template_id: string;
+  queue_id?: string;
+  node_id?: string;
+  pool_id?: string;
+  scheduling_mode?: SchedulingMode;
+  priority?: number;
+  image?: string;
+  command?: string[];
+  env?: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+  resource_request?: Record<string, unknown>;
+}
+
+export interface ComputeTaskValidation {
+  feasible: boolean;
+  reason?: string;
+  selected_node?: Record<string, unknown>;
+  pool?: ComputePool;
+  candidates: Array<Record<string, unknown>>;
+  checks: Array<Record<string, unknown>>;
+}
+
+export interface ComputeTaskOverview {
+  summary: Record<string, number>;
+  reservation_summary?: Record<string, number>;
+  waiting_reason_summary?: Record<string, number>;
+  scheduler_config?: ComputeSchedulerConfig;
+  active_task_summary?: ComputeTaskActiveSummary;
+  timeout_summary?: ComputeTaskTimeoutSummary;
+  recent_tasks: ComputeTask[];
+}
+
+export interface ComputeTaskLogs {
+  lines: ComputeTaskLogLine[];
+}
+
+export interface ComputeSchedulerConfig {
+  max_active_tasks?: number;
+  max_active_tasks_per_node?: number;
+  queued_timeout_seconds?: number;
+  scheduling_timeout_seconds?: number;
+  running_timeout_seconds?: number;
+  orphan_reservation_grace_seconds?: number;
+}
+
+export interface ComputeSchedulerPolicy {
+  max_active_tasks: number;
+  max_active_tasks_per_node: number;
+  queued_timeout_seconds: number;
+  scheduling_timeout_seconds: number;
+  running_timeout_seconds: number;
+  orphan_reservation_grace_seconds: number;
+  manual_node_selection_enabled: boolean;
+  manual_node_unavailable_policy: string;
+}
+
+export interface ComputeSchedulerPolicyResponse {
+  policy: ComputeSchedulerPolicy;
+  defaults: ComputeSchedulerPolicy;
+  effective_policy: ComputeSchedulerPolicy;
+  updated_at?: string | number;
+}
+
+export interface ComputeReservationListResponse {
+  summary: Record<string, number>;
+  items: ComputeTaskReservation[];
+}
+
+export interface ComputeTaskActiveSummary {
+  global_active_count?: number;
+}
+
+export interface ComputeTaskTimeoutSummary {
+  queued_timeout_count?: number;
+  scheduling_timeout_count?: number;
+  running_timeout_count?: number;
+}
+
+export interface PlatformAlert {
+  id: string;
+  severity: string;
+  category: string;
+  source_type: string;
+  source_id?: string;
+  source_name?: string;
+  title: string;
+  message: string;
+  status: string;
+  dedupe_key?: string;
+  first_seen_at?: string | number;
+  last_seen_at?: string | number;
+  acked_at?: string | number;
+  acked_by?: string;
+  resolved_at?: string | number;
+  resolved_by?: string;
+  occurrence_count?: number;
+  payload?: Record<string, unknown>;
+  created_at?: string | number;
+  updated_at?: string | number;
+}
+
+export interface PlatformLogRecord {
+  id: string;
+  log_time?: string | number;
+  source_type: string;
+  source_id?: string;
+  source_name?: string;
+  node_id?: string;
+  service_id?: string;
+  severity: string;
+  category: string;
+  message: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface PlatformLogsResponse {
+  items: PlatformLogRecord[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
+}
+
+export interface PlatformLogsSummary {
+  total: number;
+  by_severity: Record<string, number>;
+}
+
+export interface ResourceTopologySummary {
+  pool_count?: number;
+  node_count?: number;
+  online_node_count?: number;
+  schedulable_node_count?: number;
+  service_count?: number;
+  abnormal_service_count?: number;
+  running_task_count?: number;
+  queued_task_count?: number;
+  blocked_task_count?: number;
+  failed_task_count?: number;
+  alert_count?: number;
+  total_gpu_count?: number;
+  reserved_gpu_count?: number;
+  reserved_npu_count?: number;
+}
+
+export interface ResourceTopologyEdge {
+  id: string;
+  from: string;
+  to: string;
+  type: string;
+  status?: string;
+}
+
+export interface ResourceTopologyNode extends WorkstationNode {}
+
+export interface ResourceTopologyTask extends ComputeTask {}
+
+export interface ResourceTopologyService extends ServiceInstance {}
+
+export interface ResourceTopologyPool extends ComputePool {}
+
+export interface ResourceTopologyResponse {
+  summary: ResourceTopologySummary;
+  pools: ResourceTopologyPool[];
+  quota_policies: ComputeQuotaPolicy[];
+  queues: ComputeQueue[];
+  nodes: ResourceTopologyNode[];
+  services: ResourceTopologyService[];
+  tasks: ResourceTopologyTask[];
+  reservations: ComputeTaskReservation[];
+  alerts: PlatformAlert[];
+  edges: ResourceTopologyEdge[];
+}
+
+export interface OpsWorkbenchSummary {
+  open_alert_count?: number;
+  unhealthy_node_count?: number;
+  unhealthy_service_count?: number;
+  recent_failed_task_count?: number;
+}
+
+export interface OpsWorkbenchNode {
+  id?: string;
+  name?: string;
+  status?: string;
+  last_heartbeat_at?: string | number;
+}
+
+export interface OpsWorkbenchService {
+  id?: string;
+  name?: string;
+  status?: string;
+  health_status?: string;
+  last_error?: string;
+}
+
+export interface OpsWorkbenchData {
+  open_alerts: PlatformAlert[];
+  unhealthy_nodes: OpsWorkbenchNode[];
+  unhealthy_services: OpsWorkbenchService[];
+  recent_failed_tasks: DeployTask[];
+  recent_logs: PlatformLogRecord[];
+  summary: OpsWorkbenchSummary;
+}
+
+export interface JoinTokenResponse {
+  token: string;
+  join_command: string;
+  expires_at?: string | number;
+  k3s_managed?: boolean;
+}
+
+export interface JoinRecord {
+  id: string;
+  name?: string;
+  used_count?: number;
+  expires_at?: string | number;
+  revoked_at?: string | number;
+  created_at?: string | number;
+  status?: string;
+}
+
+export interface DeployValidation {
+  valid: boolean;
+  checks: Array<{ key: string; status: string; message: string }>;
+  blocking_errors?: unknown[];
+  warnings?: unknown[];
+  selected_node?: Record<string, unknown>;
+  candidates?: Array<Record<string, unknown>>;
+  pool?: ComputePool;
+  scheduling_mode?: SchedulingMode | string;
+}
+
+export interface DeployPayload {
+  template_id: string;
+  node_id?: string;
+  pool_id?: string;
+  scheduling_mode?: Extract<SchedulingMode, "pool" | "node">;
+  parameters: Record<string, unknown>;
+}
+
+export interface ServiceLogs {
+  lines: Array<{ timestamp?: string | number; level?: string; message?: string }>;
+}
+
+export interface PlatformDeployTargetOption {
+  kind: "control-plane" | "agent" | string;
+  label: string;
+  description?: string;
+  os_types: string[];
+  actions_by_os: Record<string, string[]>;
+}
+
+export interface PlatformDeployOptions {
+  server_url: string;
+  supported_node_types: string[];
+  targets: PlatformDeployTargetOption[];
+}
+
+export interface PlatformDeployCommand {
+  key: string;
+  label: string;
+  shell: string;
+  command: string;
+  description?: string;
+}
+
+export interface PlatformDeployStep {
+  key: string;
+  title: string;
+  description: string;
+}
+
+export interface PlatformDeployPlanRequest {
+  target_kind: "control-plane" | "agent";
+  os_type: "linux" | "windows";
+  action: "preflight" | "install" | "upgrade" | "uninstall";
+  server_url?: string;
+  node_type?: "gpu" | "npu" | "cpu";
+  port?: number;
+  wait_timeout_seconds?: number;
+  expires_in_minutes?: number;
+  max_uses?: number | null;
+  install_dir?: string;
+  data_dir?: string;
+  config_path?: string;
+  log_path?: string;
+  report_dir?: string;
+  skip_k3s?: boolean;
+}
+
+export interface PlatformDeployPlanResponse {
+  target_kind: string;
+  os_type: string;
+  action: string;
+  title: string;
+  summary: string;
+  server_url: string;
+  parameters: Record<string, unknown>;
+  commands: PlatformDeployCommand[];
+  steps: PlatformDeployStep[];
+  evidence_files: string[];
+  scripts: string[];
+  warnings?: string[];
+  join_token?: string;
+}
