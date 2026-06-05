@@ -12,6 +12,7 @@ func controlPlaneHandler(a *app) http.Handler {
 	serviceRoutes := controlPlaneServiceRouteBindings(a)
 	accessRoutes := controlPlaneAccessRouteBindings(a)
 	nodeRoutes := controlPlaneNodeRouteBindings(a)
+	platformRoutes := controlPlanePlatformRouteBindings(a)
 	computeRoutes := controlPlaneComputeRouteBindings(a)
 	return serverapp.BuildControlPlaneHandler(
 		serverapp.ControlPlaneBase{
@@ -22,7 +23,7 @@ func controlPlaneHandler(a *app) http.Handler {
 		serviceRoutes.toAppRoutes(),
 		observabilityRoutes.toAppRoutes(),
 		nodeRoutes.nodeRoutes(),
-		nodeRoutes.platformRoutes(),
+		platformRoutes.toAppRoutes(),
 		computeRoutes.toAppRoutes(),
 		accessRoutes.toAppRoutes(),
 		nodeRoutes.agentRoutes(),

@@ -59,8 +59,17 @@ type ControlPlaneNodeRoutes struct {
 }
 
 type ControlPlanePlatformRoutes struct {
-	DeployOptions http.Handler
-	DeployPlan    http.Handler
+	DeployOptions          http.Handler
+	DeployPlan             http.Handler
+	InstallState           http.Handler
+	InstallPreflight       http.Handler
+	InstallValidateConfig  http.Handler
+	InstallComplete        http.Handler
+	ServerStatus           http.Handler
+	ServerConfig           http.Handler
+	ServerPreflight        http.Handler
+	ServerPreflightReports http.Handler
+	ServerComponents       http.Handler
 }
 
 type ControlPlaneComputeRoutes struct {
@@ -108,16 +117,16 @@ func BuildControlPlaneHandler(
 	agent ControlPlaneAgentRoutes,
 ) http.Handler {
 	return BuildControlPlaneMux(ControlPlaneRouteSet{
-		PublicDir:      base.PublicDir,
-		K3sStatus:      base.K3sStatus,
-		AuthRegister:   base.AuthRegister,
-		Services:       services,
-		Observability:  observability,
-		Nodes:          nodes,
-		Platform:       platform,
-		Compute:        compute,
-		Access:         access,
-		Agent:          agent,
+		PublicDir:     base.PublicDir,
+		K3sStatus:     base.K3sStatus,
+		AuthRegister:  base.AuthRegister,
+		Services:      services,
+		Observability: observability,
+		Nodes:         nodes,
+		Platform:      platform,
+		Compute:       compute,
+		Access:        access,
+		Agent:         agent,
 	})
 }
 
@@ -149,6 +158,15 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/v1/nodes/discovery/candidates/", routes.Nodes.DiscoveryCandidateRoute)
 	registerRoute(mux, "/api/v1/platform/deploy/options", routes.Platform.DeployOptions)
 	registerRoute(mux, "/api/v1/platform/deploy/plan", routes.Platform.DeployPlan)
+	registerRoute(mux, "/api/v1/install/state", routes.Platform.InstallState)
+	registerRoute(mux, "/api/v1/install/preflight", routes.Platform.InstallPreflight)
+	registerRoute(mux, "/api/v1/install/validate-config", routes.Platform.InstallValidateConfig)
+	registerRoute(mux, "/api/v1/install/complete", routes.Platform.InstallComplete)
+	registerRoute(mux, "/api/v1/platform/server-status", routes.Platform.ServerStatus)
+	registerRoute(mux, "/api/v1/platform/server-config", routes.Platform.ServerConfig)
+	registerRoute(mux, "/api/v1/platform/server-preflight", routes.Platform.ServerPreflight)
+	registerRoute(mux, "/api/v1/platform/server-preflight/reports", routes.Platform.ServerPreflightReports)
+	registerRoute(mux, "/api/v1/platform/server-components", routes.Platform.ServerComponents)
 	registerRoute(mux, "/api/v1/nodes", routes.Nodes.Nodes)
 	registerRoute(mux, "/api/v1/nodes/", routes.Nodes.NodeRoute)
 

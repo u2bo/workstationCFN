@@ -50,6 +50,7 @@ func newApp(config appConfig) (*app, error) {
 	storeState := appStoreState{
 		sqlDB:   baseRuntime.Bootstrapped.DB,
 		queries: baseRuntime.Bootstrapped.Queries,
+		dbPath:  baseRuntime.Bootstrapped.DBPath,
 	}
 	runtimeState := resolveAppRuntimeState(config, baseRuntime.Bootstrapped.PublicDir)
 	return &app{

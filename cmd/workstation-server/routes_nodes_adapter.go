@@ -13,8 +13,6 @@ type controlPlaneNodeBindings struct {
 	NodesDiscoveryJobRoute       http.Handler
 	NodesDiscoveryCandidates     http.Handler
 	NodesDiscoveryCandidateRoute http.Handler
-	PlatformDeployOptions        http.Handler
-	PlatformDeployPlan           http.Handler
 	Nodes                        http.Handler
 	NodeRoute                    http.Handler
 	AgentRegister                http.Handler
@@ -29,7 +27,6 @@ type controlPlaneNodeBindings struct {
 func controlPlaneNodeRouteBindings(a *app) controlPlaneNodeBindings {
 	bindings := controlPlaneNodeBindings{}
 	nodes := a.nodeHandlers()
-	platform := a.platformHandlers()
 
 	bindings.NodesJoinToken = a.withPermission(permNodesJoin, func(w http.ResponseWriter, r *http.Request, user apiUser) { nodes.HandleJoinToken(w, r, user.ID) })
 	bindings.NodesJoinRecords = a.withPermission(permNodesJoin, func(w http.ResponseWriter, r *http.Request, user apiUser) { nodes.HandleJoinRecords(w, r) })
@@ -43,12 +40,6 @@ func controlPlaneNodeRouteBindings(a *app) controlPlaneNodeBindings {
 	})
 	bindings.NodesDiscoveryCandidateRoute = a.withPermission(permNodesJoin, func(w http.ResponseWriter, r *http.Request, user apiUser) {
 		nodes.HandleDiscoveryCandidateRoute(w, r, user.ID)
-	})
-	bindings.PlatformDeployOptions = a.withPermission(permNodesJoin, func(w http.ResponseWriter, r *http.Request, user apiUser) {
-		platform.HandleDeployOptions(w, r)
-	})
-	bindings.PlatformDeployPlan = a.withPermission(permNodesJoin, func(w http.ResponseWriter, r *http.Request, user apiUser) {
-		platform.HandleDeployPlan(w, r, user.ID)
 	})
 
 	computeReservations := a.computeReservationHandlers()

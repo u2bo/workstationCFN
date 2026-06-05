@@ -30,6 +30,9 @@ func TestOpenBootstrappedRuntimeSeedsCoreRuntimeState(t *testing.T) {
 	if runtime.PublicDir != filepath.Join("frontend", "dist") {
 		t.Fatalf("public dir=%q, want frontend/dist", runtime.PublicDir)
 	}
+	if runtime.DBPath != dbPath {
+		t.Fatalf("db path=%q, want %q", runtime.DBPath, dbPath)
+	}
 	if runtime.Queries == nil {
 		t.Fatal("expected bootstrapped runtime queries to be initialized")
 	}

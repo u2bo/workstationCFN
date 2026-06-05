@@ -30,6 +30,35 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 				_, _ = w.Write([]byte("templates"))
 			}),
 		},
+		Platform: ControlPlanePlatformRoutes{
+			InstallState: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("install-state"))
+			}),
+			InstallPreflight: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("install-preflight"))
+			}),
+			InstallValidateConfig: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("install-validate"))
+			}),
+			InstallComplete: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("install-complete"))
+			}),
+			ServerStatus: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("server-status"))
+			}),
+			ServerConfig: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("server-config"))
+			}),
+			ServerPreflight: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("server-preflight"))
+			}),
+			ServerPreflightReports: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("server-preflight-reports"))
+			}),
+			ServerComponents: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("server-components"))
+			}),
+		},
 		Agent: ControlPlaneAgentRoutes{
 			Register: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("agent"))
@@ -90,5 +119,24 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 	}
 	if got := options.Header().Get("access-control-allow-origin"); got != "*" {
 		t.Fatalf("cors allow-origin=%q", got)
+	}
+
+	platformRoutes := map[string]string{
+		"/api/v1/install/state":                     "install-state",
+		"/api/v1/install/preflight":                 "install-preflight",
+		"/api/v1/install/validate-config":           "install-validate",
+		"/api/v1/install/complete":                  "install-complete",
+		"/api/v1/platform/server-status":            "server-status",
+		"/api/v1/platform/server-config":            "server-config",
+		"/api/v1/platform/server-preflight":         "server-preflight",
+		"/api/v1/platform/server-preflight/reports": "server-preflight-reports",
+		"/api/v1/platform/server-components":        "server-components",
+	}
+	for path, want := range platformRoutes {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Body.String() != want {
+			t.Fatalf("%s body=%q want %q", path, recorder.Body.String(), want)
+		}
 	}
 }

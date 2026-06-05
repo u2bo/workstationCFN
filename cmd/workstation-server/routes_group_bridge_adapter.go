@@ -68,10 +68,19 @@ func (b controlPlaneNodeBindings) nodeRoutes() serverapp.ControlPlaneNodeRoutes 
 	}
 }
 
-func (b controlPlaneNodeBindings) platformRoutes() serverapp.ControlPlanePlatformRoutes {
+func (b controlPlanePlatformBindings) toAppRoutes() serverapp.ControlPlanePlatformRoutes {
 	return serverapp.ControlPlanePlatformRoutes{
-		DeployOptions: b.PlatformDeployOptions,
-		DeployPlan:    b.PlatformDeployPlan,
+		DeployOptions:          b.DeployOptions,
+		DeployPlan:             b.DeployPlan,
+		InstallState:           b.InstallState,
+		InstallPreflight:       b.InstallPreflight,
+		InstallValidateConfig:  b.InstallValidateConfig,
+		InstallComplete:        b.InstallComplete,
+		ServerStatus:           b.ServerStatus,
+		ServerConfig:           b.ServerConfig,
+		ServerPreflight:        b.ServerPreflight,
+		ServerPreflightReports: b.ServerPreflightReports,
+		ServerComponents:       b.ServerComponents,
 	}
 }
 

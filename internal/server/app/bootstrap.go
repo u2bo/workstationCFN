@@ -21,6 +21,7 @@ type RuntimeBootstrapConfig struct {
 type BootstrappedRuntime struct {
 	DB        *sql.DB
 	Queries   *dbq.Queries
+	DBPath    string
 	PublicDir string
 }
 
@@ -72,6 +73,7 @@ func OpenBootstrappedRuntime(config RuntimeBootstrapConfig, run KubectlNodeNameR
 	return &BootstrappedRuntime{
 		DB:        sqlDB,
 		Queries:   dbq.New(sqlDB),
+		DBPath:    dbPath,
 		PublicDir: publicDir,
 	}, nil
 }

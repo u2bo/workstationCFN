@@ -5,15 +5,32 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
+	serveriam "workstation-cfn/internal/server/iam"
 	servernodes "workstation-cfn/internal/server/nodes"
 	serverplatform "workstation-cfn/internal/server/platform"
 )
 
 func (a *app) platformHandlers() serverplatform.Handlers {
 	return serverplatform.Handlers{
+		SQLDB:           a.sqlDB,
+		Env:             a.platformRuntimeEnvironment(),
+		Version:         getenv("WORKSTATION_VERSION", "dev"),
+		StartedAtMillis: a.startedAtMillis,
+		Preflight: func(ctx context.Context, env serverplatform.RuntimeEnvironment) serverplatform.PreflightReport {
+			return serverplatform.RunDockerPreflight(ctx, env, serverplatform.PreflightDeps{})
+		},
+		Components: func(ctx context.Context, env serverplatform.RuntimeEnvironment) []serverplatform.ComponentStatus {
+			return serverplatform.CollectServerComponents(ctx, env, serverplatform.ComponentDeps{})
+		},
+		K3sStatus: func(ctx context.Context, env serverplatform.RuntimeEnvironment) map[string]any {
+			return a.platformK3sStatus(ctx, env)
+		},
+		NowMillis: contextNow,
+		NewID:     randomID,
 		IssueJoinToken: func(ctx context.Context, req serverplatform.JoinTokenIssueRequest) (serverplatform.JoinTokenIssueResult, error) {
 			expiresInMinutes := req.ExpiresInMinutes
 			if expiresInMinutes == 0 {
@@ -44,6 +61,80 @@ func (a *app) platformHandlers() serverplatform.Handlers {
 				Command: serverplatform.JoinCommand(req.BaseURL, token, req.OSType, req.NodeType),
 			}, nil
 		},
+	}
+}
+
+func (a *app) installHandlers() serverplatform.InstallHandlers {
+	return serverplatform.InstallHandlers{
+		SQLDB: a.sqlDB,
+		Env:   a.platformRuntimeEnvironment(),
+		Preflight: func(ctx context.Context, env serverplatform.RuntimeEnvironment) serverplatform.PreflightReport {
+			return serverplatform.RunDockerPreflight(ctx, env, serverplatform.PreflightDeps{})
+		},
+		Admin:     platformAdminBootstrapper{handlers: a.authHandlers()},
+		NowMillis: contextNow,
+		NewID:     randomID,
+	}
+}
+
+type platformAdminBootstrapper struct {
+	handlers serveriam.Handlers
+}
+
+func (b platformAdminBootstrapper) CreateInitialAdmin(ctx context.Context, req serverplatform.InitialAdminRequest) (serverplatform.InitialAdminResult, error) {
+	admin, err := b.handlers.CreateInitialAdmin(ctx, serveriam.InitialAdminRequest{
+		Username:    req.Username,
+		Password:    req.Password,
+		DisplayName: req.DisplayName,
+		Description: req.Description,
+	})
+	if err != nil {
+		return serverplatform.InitialAdminResult{}, err
+	}
+	return serverplatform.InitialAdminResult{UserID: admin.UserID, Username: admin.Username}, nil
+}
+
+func (a *app) platformRuntimeEnvironment() serverplatform.RuntimeEnvironment {
+	dataDir := filepath.Dir(a.dbPath)
+	if dataDir == "." || dataDir == "" {
+		dataDir = "data"
+	}
+	return serverplatform.RuntimeEnvironment{
+		PublicBaseURL:        getenv("WORKSTATION_PUBLIC_BASE_URL", "http://localhost:63382"),
+		DataDir:              dataDir,
+		DatabasePath:         a.dbPath,
+		LogsDir:              getenv("WORKSTATION_LOGS_DIR", filepath.Join(dataDir, "logs")),
+		PreflightReportDir:   getenv("WORKSTATION_PREFLIGHT_REPORT_DIR", filepath.Join(dataDir, "install-evidence")),
+		KubeconfigPath:       getenv("WORKSTATION_KUBECONFIG", kubectlKubeconfigFallbackPath()),
+		ServerListenAddr:     platformServerListenAddr(),
+		StaticPublicDir:      a.publicDir,
+		AgentDistributionDir: getenv("WORKSTATION_AGENT_DIR", filepath.Join("/app", "agents")),
+		ImageRegistry:        getenv("WORKSTATION_IMAGE_REGISTRY", "swr.cn-east-3.myhuaweicloud.com/cfn-ws"),
+		ModelSource:          getenv("WORKSTATION_MODEL_SOURCE", "modelscope"),
+	}
+}
+
+func platformServerListenAddr() string {
+	if value := os.Getenv("WORKSTATION_SERVER_LISTEN_ADDR"); value != "" {
+		return value
+	}
+	if value := os.Getenv("WORKSTATION_ADDR"); value != "" {
+		return value
+	}
+	return ":" + getenv("PORT", "63382")
+}
+
+func (a *app) platformK3sStatus(_ context.Context, env serverplatform.RuntimeEnvironment) map[string]any {
+	check := a.k3sChecker()
+	join := a.k3sJoinInfo(env.PublicBaseURL)
+	return map[string]any{
+		"ready":           check.OK,
+		"status":          check.Status,
+		"message":         check.Message,
+		"nodes":           check.Nodes,
+		"kubeconfig_path": env.KubeconfigPath,
+		"server_url":      join.ServerURL,
+		"has_join_token":  join.Token != "" && join.Token != placeholderK3sToken,
 	}
 }
 

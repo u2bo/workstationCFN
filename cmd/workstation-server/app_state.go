@@ -13,10 +13,12 @@ import (
 type appStoreState struct {
 	sqlDB   *sql.DB
 	queries *dbq.Queries
+	dbPath  string
 }
 
 type appRuntimeState struct {
 	publicDir        string
+	startedAtMillis  int64
 	deployer         deployer
 	dryRun           bool
 	k3sChecker       func() k3sCheckResult
@@ -60,6 +62,7 @@ func resolveAppRuntimeState(config appConfig, publicDir string) appRuntimeState 
 	}
 	return appRuntimeState{
 		publicDir:        publicDir,
+		startedAtMillis:  contextNow(contextBackground()),
 		deployer:         deploy,
 		dryRun:           config.DryRun,
 		k3sChecker:       checker,
