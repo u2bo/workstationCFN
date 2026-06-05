@@ -45,6 +45,7 @@ import { NodeJoinPage } from "./pages/NodeJoinPage";
 import { NodesPage } from "./pages/NodesPage";
 import { OpsWorkbenchPage } from "./pages/OpsWorkbenchPage";
 import { PlatformDeploymentPage } from "./pages/PlatformDeploymentPage";
+import { PlatformServerStatusPage } from "./pages/PlatformServerStatusPage";
 import { RolesPage } from "./pages/RolesPage";
 import { ResourceTopologyPage } from "./pages/ResourceTopologyPage";
 import { ServiceDetailPage } from "./pages/ServiceDetailPage";
@@ -66,6 +67,9 @@ const menuIcons: Record<string, ReactNode> = {
   topology: <ClusterOutlined />,
   nodes: <NodeIndexOutlined />,
   platform: <DeploymentUnitOutlined />,
+  "platform-management": <DeploymentUnitOutlined />,
+  "platform-deploy": <NodeIndexOutlined />,
+  "platform-server": <ControlOutlined />,
   services: <AppstoreOutlined />,
   tasks: <ScheduleOutlined />,
   "scheduler-policy": <CalendarOutlined />,
@@ -141,6 +145,9 @@ function RoutedPage({ hash, navigate, user }: { hash: string; navigate: (next: s
   }
   if (hash === "#/platform/deploy") {
     return hasPermission(user, permissionCodes.nodesJoin) ? <PlatformDeploymentPage navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;
+  }
+  if (hash === "#/platform/server") {
+    return hasPermission(user, permissionCodes.platformServerView) ? <PlatformServerStatusPage /> : <AccessDenied navigate={navigate} user={user} />;
   }
   if (hash.startsWith("#/nodes/")) {
     return hasPermission(user, permissionCodes.nodesView) ? <NodeDetailPage id={hash.split("/")[2]} navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;

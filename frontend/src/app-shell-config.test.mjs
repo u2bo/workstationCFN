@@ -10,6 +10,7 @@ const permissionCodes = {
   computeQuotasView: "compute_quotas:view",
   nodesView: "nodes:view",
   nodesJoin: "nodes:join",
+  platformServerView: "platform.server.view",
   servicesView: "services:view",
   tasksView: "tasks:view",
   tasksSchedulerView: "tasks:scheduler:view",
@@ -27,6 +28,8 @@ test("selectedMenuKey matches the routes", () => {
   assert.equal(selectedMenuKey("#/compute-quotas/demo"), "compute-quotas");
   assert.equal(selectedMenuKey("#/compute-queues/demo"), "compute-queues");
   assert.equal(selectedMenuKey("#/nodes/discovery"), "nodes");
+  assert.equal(selectedMenuKey("#/platform/deploy"), "platform-deploy");
+  assert.equal(selectedMenuKey("#/platform/server"), "platform-server");
 });
 
 test("firstAllowedRoute prefers dashboard and falls back through pages", () => {
@@ -58,9 +61,15 @@ test("buildNavItems exposes items only when allowed", () => {
 
   const nodeOperatorItems = buildNavItems({ permissions: [permissionCodes.nodesView, permissionCodes.nodesJoin] });
   assert.deepEqual(nodeOperatorItems.map((item) => item.key), ["nodes", "platform"]);
+  assert.deepEqual(nodeOperatorItems.find((item) => item.key === "platform")?.children?.map((item) => item.key), ["platform-deploy"]);
 
   const joinOnlyItems = buildNavItems({ permissions: [permissionCodes.nodesJoin] });
   assert.deepEqual(joinOnlyItems.map((item) => item.key), ["platform"]);
+  assert.deepEqual(joinOnlyItems[0]?.children?.map((item) => item.key), ["platform-deploy"]);
+
+  const serverOnlyItems = buildNavItems({ permissions: [permissionCodes.platformServerView] });
+  assert.deepEqual(serverOnlyItems.map((item) => item.key), ["platform"]);
+  assert.deepEqual(serverOnlyItems[0]?.children?.map((item) => item.key), ["platform-server"]);
 });
 
 test("buildNavItems uses the updated management labels", () => {
@@ -71,6 +80,7 @@ test("buildNavItems uses the updated management labels", () => {
       permissionCodes.computeQuotasView,
       permissionCodes.nodesView,
       permissionCodes.nodesJoin,
+      permissionCodes.platformServerView,
       permissionCodes.tasksSchedulerView,
       permissionCodes.servicesView,
       permissionCodes.tasksView,
@@ -83,6 +93,7 @@ test("buildNavItems uses the updated management labels", () => {
   });
 
   assert.deepEqual(items.map((item) => item.label), ["算力池化", "队列管理", "节点管理", "平台管理", "调度策略", "额度管理", "服务管理", "任务管理", "运维管理", "系统管理"]);
+  assert.deepEqual(items.find((item) => item.key === "platform")?.children?.map((item) => item.label), ["接入部署", "服务状态配置"]);
   assert.deepEqual(items.find((item) => item.key === "ops-management")?.children?.map((item) => item.label), ["运维总览", "告警中心", "日志中心"]);
   assert.deepEqual(items.find((item) => item.key === "system-management")?.children?.map((item) => item.label), ["用户管理", "角色管理"]);
 });
@@ -123,6 +134,7 @@ test("buildNavItems follows the final MVP menu order for full access", () => {
       permissionCodes.computeQuotasView,
       permissionCodes.nodesView,
       permissionCodes.nodesJoin,
+      permissionCodes.platformServerView,
       permissionCodes.tasksSchedulerView,
       permissionCodes.servicesView,
       permissionCodes.tasksView,
@@ -153,6 +165,7 @@ test("resource topology is available after overview in the main navigation", () 
       permissionCodes.computeQuotasView,
       permissionCodes.nodesView,
       permissionCodes.nodesJoin,
+      permissionCodes.platformServerView,
       permissionCodes.tasksSchedulerView,
       permissionCodes.servicesView,
       permissionCodes.tasksView,

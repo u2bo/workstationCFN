@@ -924,6 +924,17 @@ export interface PreflightReport {
   created_at: number;
 }
 
+export interface PreflightReportRecord extends PreflightReport {
+  id: string;
+  trigger: string;
+  config_snapshot_json?: string;
+  created_by?: string;
+}
+
+export interface PreflightReportListResponse {
+  items: PreflightReportRecord[];
+}
+
 export interface ServerConfigItem {
   key: string;
   value: string;
@@ -935,6 +946,30 @@ export interface ServerConfigItem {
   description: string;
   updated_at: number;
   updated_by?: string;
+}
+
+export interface ComponentStatus {
+  key: string;
+  name: string;
+  type: string;
+  status: string;
+  required: boolean;
+  version_or_path: string;
+  message?: string;
+  checked_at: number;
+}
+
+export interface PlatformServerStatus {
+  status: string;
+  version: string;
+  started_at: number;
+  uptime_seconds: number;
+  listen_addr: string;
+  public_base_url: string;
+  runtime_mode: string;
+  database: Record<string, unknown>;
+  k3s: Record<string, unknown>;
+  has_pending_restart: boolean;
 }
 
 export interface InstallCompletePayload {

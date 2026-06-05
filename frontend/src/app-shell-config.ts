@@ -13,6 +13,7 @@ const permissionCodes = {
   computePoolsView: "compute-pools:view",
   queuesView: "queues:view",
   computeQuotasView: "compute_quotas:view",
+  platformServerView: "platform.server.view",
   alertsView: "alerts:view",
   logsView: "logs:view",
   opsView: "ops:view",
@@ -34,7 +35,8 @@ function hasPermission(user: UserLike | null | undefined, permission: string) {
 
 export function selectedMenuKey(hash: string) {
   if (hash.startsWith("#/topology")) return "topology";
-  if (hash.startsWith("#/platform")) return "platform";
+  if (hash === "#/platform/server") return "platform-server";
+  if (hash === "#/platform/deploy") return "platform-deploy";
   if (hash.startsWith("#/nodes")) return "nodes";
   if (hash.startsWith("#/services")) return "services";
   if (hash === "#/tasks/scheduler-policy") return "tasks-scheduler-policy";
@@ -57,6 +59,7 @@ export function firstAllowedRoute(user: UserLike | null | undefined) {
   if (hasPermission(user, permissionCodes.queuesView)) return "#/compute-queues";
   if (hasPermission(user, permissionCodes.nodesView)) return "#/nodes";
   if (hasPermission(user, permissionCodes.nodesJoin)) return "#/platform/deploy";
+  if (hasPermission(user, permissionCodes.platformServerView)) return "#/platform/server";
   if (hasPermission(user, permissionCodes.tasksSchedulerView)) return "#/tasks/scheduler-policy";
   if (hasPermission(user, permissionCodes.computeQuotasView)) return "#/compute-quotas";
   if (hasPermission(user, permissionCodes.servicesView)) return "#/services";
@@ -87,8 +90,15 @@ export function buildNavItems(user: UserLike | null | undefined): NavItemDefinit
   if (hasPermission(user, permissionCodes.nodesView)) {
     items.push({ key: "nodes", icon: "nodes", label: "节点管理", route: "#/nodes" });
   }
+  const platformChildren: NavItemDefinition[] = [];
   if (hasPermission(user, permissionCodes.nodesJoin)) {
-    items.push({ key: "platform", icon: "platform", label: "平台管理", route: "#/platform/deploy" });
+    platformChildren.push({ key: "platform-deploy", icon: "platform-deploy", label: "接入部署", route: "#/platform/deploy" });
+  }
+  if (hasPermission(user, permissionCodes.platformServerView)) {
+    platformChildren.push({ key: "platform-server", icon: "platform-server", label: "服务状态配置", route: "#/platform/server" });
+  }
+  if (platformChildren.length) {
+    items.push({ key: "platform", icon: "platform-management", label: "平台管理", route: platformChildren[0].route, children: platformChildren });
   }
   if (hasPermission(user, permissionCodes.tasksSchedulerView)) {
     items.push({ key: "tasks-scheduler-policy", icon: "scheduler-policy", label: "调度策略", route: "#/tasks/scheduler-policy" });

@@ -27,6 +27,8 @@ export const permissionCodes = {
   computePoolsUpdate: "compute-pools:update",
   computePoolsDelete: "compute-pools:delete",
   computePoolsNodesUpdate: "compute-pools:nodes:update",
+  platformServerView: "platform.server.view",
+  platformServerManage: "platform.server.manage",
   queuesView: "queues:view",
   queuesCreate: "queues:create",
   queuesUpdate: "queues:update",
@@ -96,6 +98,8 @@ export const permissionLabels: Record<string, string> = {
   [permissionCodes.computePoolsUpdate]: "编辑算力池",
   [permissionCodes.computePoolsDelete]: "删除算力池",
   [permissionCodes.computePoolsNodesUpdate]: "调整算力池节点",
+  [permissionCodes.platformServerView]: "查看服务状态配置",
+  [permissionCodes.platformServerManage]: "修改服务状态配置",
   [permissionCodes.queuesView]: "查看队列",
   [permissionCodes.queuesCreate]: "创建队列",
   [permissionCodes.queuesUpdate]: "编辑队列",
@@ -156,6 +160,7 @@ const permissionCodeOrder: string[] = Object.values(permissionCodes);
 
 export function permissionGroupKey(permission: string) {
   if (permission === permissionCodes.nodesJoin) return "platform";
+  if (permission.startsWith("platform.server.")) return "platform";
   if (permission.startsWith("tasks:scheduler") || permission === permissionCodes.tasksReservationsView) return "tasks-scheduler-policy";
   return permission.split(":")[0] || "other";
 }

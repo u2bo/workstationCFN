@@ -28,6 +28,7 @@ import type {
   DeployPayload,
   DeployTask,
   DeployValidation,
+  ComponentStatus,
   InstallCompletePayload,
   InstallStateResponse,
   JoinRecord,
@@ -42,7 +43,9 @@ import type {
   PlatformDeployPlanResponse,
   PlatformLogsResponse,
   PlatformLogsSummary,
+  PlatformServerStatus,
   PreflightReport,
+  PreflightReportListResponse,
   ResourceTopologyResponse,
   ServiceEvent,
   ServiceInstance,
@@ -248,6 +251,13 @@ export const apiClient = {
     request<{ ok: boolean; items: ServerConfigItem[] }>("/api/v1/install/validate-config", { method: "POST", auth: false, body: JSON.stringify(payload) }),
   installComplete: (payload: InstallCompletePayload) =>
     request<{ ok: boolean }>("/api/v1/install/complete", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  platformServerStatus: () => request<PlatformServerStatus>("/api/v1/platform/server-status"),
+  platformServerConfig: () => request<ServerConfigItem[]>("/api/v1/platform/server-config"),
+  platformUpdateServerConfig: (payload: { values: Record<string, string> }) =>
+    request<ServerConfigItem[]>("/api/v1/platform/server-config", { method: "PATCH", body: JSON.stringify(payload) }),
+  platformServerPreflight: () => request<PreflightReport>("/api/v1/platform/server-preflight", { method: "POST", body: "{}" }),
+  platformPreflightReports: () => request<PreflightReportListResponse>("/api/v1/platform/server-preflight/reports"),
+  platformServerComponents: () => request<ComponentStatus[]>("/api/v1/platform/server-components"),
   platformDeployOptions: () => request<PlatformDeployOptions>("/api/v1/platform/deploy/options"),
   platformDeployPlan: (payload: PlatformDeployPlanRequest) =>
     request<PlatformDeployPlanResponse>("/api/v1/platform/deploy/plan", { method: "POST", body: JSON.stringify(payload) }),
