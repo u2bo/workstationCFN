@@ -48,6 +48,9 @@ status: draft
 | DeployTask | 部署、启停、删除等异步任务 |
 | AgentRegistrationToken | 节点接入令牌 |
 | SystemEvent | 首页异常、系统事件、审计摘要 |
+| PlatformInstallation | Docker 首次安装初始化状态 |
+| PlatformServerConfig | 控制台运行配置和待重启配置 |
+| PlatformPreflightReport | 安装/运维预检报告 |
 
 ## 4. 枚举定义
 
@@ -429,6 +432,55 @@ Agent 心跳流水表。MVP 可只保留近期数据，避免 SQLite 膨胀。
 | resolved | INTEGER | NOT NULL DEFAULT 0 | 是否已恢复/解决 |
 | occurred_at | INTEGER | NOT NULL | 发生时间 |
 | created_at | INTEGER | NOT NULL | 入库时间 |
+
+### 5.16 platform_installation
+
+Docker 首次安装状态表。每个控制台实例只保留一条 `id = platform` 记录。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 固定为 `platform` |
+| status | TEXT | NOT NULL | `uninitialized/initialized` |
+| initialized_at | INTEGER | NULL | 初始化完成时间，Unix 毫秒 |
+| initialized_by | TEXT | NULL | 初始化操作者 |
+| install_mode | TEXT | NOT NULL | MVP 固定为 `docker` |
+| admin_user_id | TEXT | NULL | 首个管理员用户 ID |
+| last_preflight_status | TEXT | NULL | 最近预检结果 |
+| last_preflight_at | INTEGER | NULL | 最近预检时间 |
+| created_at | INTEGER | NOT NULL | 创建时间 |
+| updated_at | INTEGER | NOT NULL | 更新时间 |
+
+### 5.17 platform_server_config
+
+控制台运行配置表。`editable = 0` 的配置只展示不允许通过控制台修改；`requires_restart = 1` 的配置修改后写入 `pending_value`，重启后再由运行时配置接管。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| key | TEXT | PK | 配置键 |
+| value | TEXT | NOT NULL | 当前生效值 |
+| pending_value | TEXT | NULL | 待重启生效值 |
+| value_type | TEXT | NOT NULL | `string/number/boolean/json` |
+| scope | TEXT | NOT NULL | `runtime/storage/source/logging/security` |
+| editable | INTEGER | NOT NULL | 是否可编辑 |
+| requires_restart | INTEGER | NOT NULL | 是否需要重启生效 |
+| description | TEXT | NOT NULL | 配置说明 |
+| updated_at | INTEGER | NOT NULL | 更新时间 |
+| updated_by | TEXT | NULL | 更新人 |
+
+### 5.18 platform_preflight_reports
+
+安装向导和运维页面产生的预检报告表。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 报告 ID |
+| trigger | TEXT | NOT NULL | `install_wizard/manual/startup` |
+| status | TEXT | NOT NULL | `passed/warning/blocked` |
+| summary | TEXT | NOT NULL | 摘要 |
+| checks_json | TEXT | NOT NULL | 预检项 JSON |
+| config_snapshot_json | TEXT | NOT NULL | 当时配置快照 |
+| created_at | INTEGER | NOT NULL | 创建时间 |
+| created_by | TEXT | NULL | 触发人 |
 
 ## 6. API 通用约定
 
@@ -1253,7 +1305,145 @@ internal/db/queries/events.sql
 - 后端保存产品化翻译后的事件摘要。
 - 必要时在 `raw_json` 中保存少量原始上下文，便于排障。
 
-## 18. 待确认问题
+## 18. Docker 首次安装与平台服务状态 API
+
+本节接口支撑 Docker 容器化交付的首次安装向导，以及初始化后的“平台管理 / 服务状态配置”页面。安装接口不需要登录；平台状态接口需要登录并受权限控制。
+
+### 18.1 查询安装状态
+
+```http
+GET /api/v1/install/state
+```
+
+响应：
+
+```json
+{
+  "data": {
+    "initialized": false,
+    "status": "uninitialized",
+    "recommended_step": "preflight"
+  }
+}
+```
+
+### 18.2 执行安装预检
+
+```http
+GET /api/v1/install/preflight
+```
+
+响应中的 `status` 为 `passed/warning/blocked`。当存在 `blocked` 检查项时，前端必须禁止完成安装。
+
+### 18.3 校验安装配置
+
+```http
+POST /api/v1/install/validate-config
+```
+
+请求：
+
+```json
+{
+  "config": {
+    "public_base_url": "http://10.105.0.36:63382",
+    "data_dir": "/data",
+    "logs_dir": "/data/logs",
+    "preflight_report_dir": "/data/install-evidence",
+    "kubeconfig_path": "/data/k3s-kubeconfig.yaml",
+    "image_registry": "swr.cn-east-3.myhuaweicloud.com/cfn-ws",
+    "model_source": "modelscope"
+  }
+}
+```
+
+响应返回校验后的 `ServerConfigItem[]`。
+
+### 18.4 完成安装
+
+```http
+POST /api/v1/install/complete
+```
+
+请求：
+
+```json
+{
+  "config": {
+    "public_base_url": "http://10.105.0.36:63382"
+  },
+  "admin": {
+    "username": "admin",
+    "password": "ChangeMe123!",
+    "display_name": "admin"
+  }
+}
+```
+
+完成后安装状态变为 `initialized`，前端清理旧 token 并跳转登录页，管理员使用刚设置的 admin 密码登录。
+
+### 18.5 查询服务状态
+
+```http
+GET /api/v1/platform/server-status
+```
+
+权限：`platform.server.view`。
+
+响应包含控制台健康状态、版本、启动时间、运行时长、监听地址、公开访问地址、数据库路径、k3s 状态和 `has_pending_restart`。
+
+### 18.6 查询/修改服务配置
+
+```http
+GET /api/v1/platform/server-config
+PATCH /api/v1/platform/server-config
+```
+
+查看权限：`platform.server.view`。修改权限：`platform.server.manage`。
+
+PATCH 请求：
+
+```json
+{
+  "values": {
+    "public_base_url": "http://10.105.0.36:63382",
+    "image_registry": "swr.cn-east-3.myhuaweicloud.com/cfn-ws",
+    "model_source": "modelscope"
+  }
+}
+```
+
+只允许提交 `editable = true` 的配置；只读配置返回 `VALIDATION_FAILED`。需要重启的配置保存到 `pending_value`。
+
+### 18.7 手动服务预检与报告
+
+```http
+POST /api/v1/platform/server-preflight
+GET /api/v1/platform/server-preflight/reports
+```
+
+`POST` 权限：`platform.server.manage`。`GET` 权限：`platform.server.view`。
+
+手动预检会持久化到 `platform_preflight_reports`，报告列表按 `created_at DESC` 返回。
+
+### 18.8 查询服务组件状态
+
+```http
+GET /api/v1/platform/server-components
+```
+
+权限：`platform.server.view`。
+
+响应包含前端静态资源、Linux/Windows Agent 二进制、k3s、kubectl、数据库迁移、内置服务模板和任务模板状态。
+
+### 18.9 新增权限码
+
+| 权限码 | 说明 |
+|---|---|
+| `platform.server.view` | 查看服务状态、配置、组件和预检报告 |
+| `platform.server.manage` | 修改可编辑配置，触发手动预检 |
+
+## 19. 待确认问题
 
 1. Embedding/Rerank 自维护服务镜像的最终仓库名。
 

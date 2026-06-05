@@ -1,6 +1,6 @@
 # WorkstationCFN MVP 验收清单与缺口修复计划
 
-更新时间：2026-05-23  
+更新时间：2026-06-05
 工作区：`D:\opc\WorkstationCFN`
 
 ## 0. 当前验收结论
@@ -76,7 +76,9 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 验收项 | 验收标准 | 状态 | 证据/说明 |
 |---|---|---|---|
 | Web 控制台 | 浏览器可访问主要页面 | 已实现 | React + TypeScript + Vite + Ant Design 已构建 |
-| 初始化管理员 | 首次启动可创建管理员 | 已实现 | 默认账号可初始化，默认密码 `ChangeMe123!` |
+| 首次安装向导 | 未初始化系统自动进入安装向导 | 已实现 | `#/install` 页面展示环境预检、存储配置、组件状态、管理员密码设置和确认步骤 |
+| 阻塞预检保护 | 预检存在 blocked 项时不能完成安装 | 已实现 | 安装向导根据 `/api/v1/install/preflight` 禁用完成按钮 |
+| 初始化管理员 | 首次启动可创建管理员 | 已实现 | 安装向导设置 admin 密码，完成后使用 admin 登录系统 |
 | 登录/登出 | 管理员可登录、登出，session 可失效 | 已实现 | API 和 UI 均已覆盖 |
 | 首页总览 | 展示节点、服务、任务、异常摘要 | 已实现 | Dashboard API 与 UI 已实现 |
 | 节点列表 | 展示状态、系统、IP、CPU、内存、心跳 | 已实现 | API/UI 已实现 |
@@ -87,6 +89,8 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 日志中心 | 展示统一日志检索、摘要、筛选和分页 | 已实现 | `#/logs` 页面与 `/api/v1/logs*` API 已实现 |
 | 运维工作台 | 汇总待处理告警、异常节点/服务、失败任务和关键日志 | 已实现 | `#/ops` 页面与 `/api/v1/ops/workbench` API 已实现 |
 | 深度发现增强 | 展示扫描任务历史、识别证据、置信度、管理协议、开放端口 | 已实现 | `#/nodes/discovery` 页面已增强，后端新增 discovery jobs/detail API |
+| 服务状态配置 | 管理员可查看控制台运行状态、组件、配置和预检报告 | 已实现 | `#/platform/server` 页面与 `/api/v1/platform/server-*` API 已实现 |
+| 待重启配置提示 | 修改需重启配置时展示 pending 状态 | 已实现 | `platform_server_config.pending_value` 与页面“待重启生效”提示已实现 |
 | 发布包 | 包含 server、agent、frontend、scripts、services、docs、migrations | 已实现 | `npm run release:package` 生成发布包 |
 
 ### 3.2 子节点纳管
@@ -181,17 +185,18 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 3. GPU 节点执行 gpu 预检。
 4. 如包含 NPU，NPU 节点执行 npu 预检。
 5. 主节点执行 `sudo bash scripts/install-control-plane.sh`。
-6. 浏览器打开控制台，初始化管理员账号。
-7. 在控制台生成 Linux/Windows 节点接入命令。
-8. 接入 3 台子节点，确认 Agent 在线和 k3s Ready。
-9. 执行 GPU runtime 预检并修复所有 failure。
-10. 部署 Ollama，并完成 `/api/tags` 和 `/api/generate` 调用。
-11. 部署 OpenWebUI，默认连接平台内 Ollama，并完成一次模型调用。
-12. 部署 BGE-M3 Embedding 或 BGE Reranker v2 M3，并完成一次 API 调用。
-13. 执行异常演练，覆盖节点离线、部署失败、服务健康失败。
-14. 采集排障证据包。
-15. 填写并签核 P0 验收报告。
-16. 执行 strict-site 证据门禁，确认 exit 0。
+6. 浏览器打开控制台，进入 `#/install` 安装向导，完成预检、配置确认和 admin 密码设置。
+7. 使用 admin 登录控制台，并在“平台管理 / 服务状态配置”确认运行状态、组件状态和预检报告。
+8. 在控制台生成 Linux/Windows 节点接入命令。
+9. 接入 3 台子节点，确认 Agent 在线和 k3s Ready。
+10. 执行 GPU runtime 预检并修复所有 failure。
+11. 部署 Ollama，并完成 `/api/tags` 和 `/api/generate` 调用。
+12. 部署 OpenWebUI，默认连接平台内 Ollama，并完成一次模型调用。
+13. 部署 BGE-M3 Embedding 或 BGE Reranker v2 M3，并完成一次 API 调用。
+14. 执行异常演练，覆盖节点离线、部署失败、服务健康失败。
+15. 采集排障证据包。
+16. 填写并签核 P0 验收报告。
+17. 执行 strict-site 证据门禁，确认 exit 0。
 
 ## 7. 推荐现场命令
 
@@ -315,9 +320,12 @@ npm run p0:verify -- exports/p0-evidence-<timestamp> \
 |---|---|---|---|
 | CP-01 | 主节点安装 | 30 分钟内完成，`/healthz` 200 | 待验收 |
 | CP-02 | 控制台访问 | 浏览器可打开登录页和首页 | 待验收 |
-| CP-03 | 管理员登录 | 管理员可登录和登出 | 待验收 |
-| CP-04 | k3s 状态 | `/healthz` 返回 k3s 状态 | 待验收 |
-| CP-05 | 发布包完整性 | 发布包包含 server、agent、frontend、scripts、services、docs、migrations | 待验收 |
+| CP-03 | 首次安装向导 | 未初始化时进入 `#/install`，预检、配置、组件、admin 密码和确认步骤可用 | 待验收 |
+| CP-04 | 阻塞预检保护 | 制造 blocked 预检项时不能完成安装 | 待验收 |
+| CP-05 | 管理员登录 | 完成安装后可使用设置的 admin 密码登录和登出 | 待验收 |
+| CP-06 | 服务状态配置 | `#/platform/server` 展示 runtime/config/components/reports，pending restart 清晰可见 | 待验收 |
+| CP-07 | k3s 状态 | `/healthz` 返回 k3s 状态，服务状态配置页可见 k3s 摘要 | 待验收 |
+| CP-08 | 发布包完整性 | 发布包包含 server、agent、frontend、scripts、services、docs、migrations | 待验收 |
 
 ### 9.2 节点检查
 
