@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,17 +215,28 @@ func TestCmdPackagesStayThin(t *testing.T) {
 		filepath.Join("cmd", "workstation-server", "store.go"):                                     600,
 	}
 	for path, maxBytes := range thresholds {
-		info, err := os.Stat(filepath.Join("..", "..", path))
-		if err != nil {
+		if _, err := os.Stat(filepath.Join("..", "..", path)); err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			t.Fatalf("stat %s: %v", path, err)
 		}
-		if info.Size() > maxBytes {
-			t.Fatalf("%s is %d bytes, exceeds migration baseline %d", path, info.Size(), maxBytes)
+		size, err := normalizedSourceSize(filepath.Join("..", "..", path))
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if size > maxBytes {
+			t.Fatalf("%s is %d bytes, exceeds migration baseline %d", path, size, maxBytes)
 		}
 	}
+}
+
+func normalizedSourceSize(path string) (int64, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))), nil
 }
 
 func TestExpectedInternalPackagesExist(t *testing.T) {
