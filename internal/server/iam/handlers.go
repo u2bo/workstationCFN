@@ -17,6 +17,18 @@ type Handlers struct {
 	CookieConfig RefreshCookieConfig
 }
 
+type InitialAdminRequest struct {
+	Username    string
+	Password    string
+	DisplayName string
+	Description string
+}
+
+type InitialAdminResult struct {
+	UserID   string
+	Username string
+}
+
 func (h Handlers) RegisterRoutes(mux *http.ServeMux) {
 	if mux == nil {
 		return
@@ -72,13 +84,15 @@ func (h Handlers) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		if !httpapi.DecodeJSON(w, r, &req) {
 			return
 		}
-		if req.Username == "" {
-			req.Username = "admin"
+		admin, err := h.CreateInitialAdmin(ctx, InitialAdminRequest{
+			Username: req.Username,
+			Password: req.Password,
+		})
+		if err != nil {
+			httpapi.WriteError(w, err)
+			return
 		}
-		if req.Password == "" {
-			req.Password = "ChangeMe123!"
-		}
-		bundle, err := h.createUserAndSession(ctx, req.Username, req.Password, r)
+		bundle, err := h.AuthService.CreateSession(ctx, admin.UserID, r)
 		if err != nil {
 			httpapi.WriteError(w, err)
 			return
@@ -193,19 +207,43 @@ func (h Handlers) handleMe(w http.ResponseWriter, r *http.Request, user AuthUser
 	httpapi.WriteJSON(w, http.StatusOK, user)
 }
 
-func (h Handlers) createUserAndSession(ctx context.Context, username, password string, r *http.Request) (SessionBundle, error) {
+func (h Handlers) CreateInitialAdmin(ctx context.Context, req InitialAdminRequest) (InitialAdminResult, error) {
+	count, err := CountUsers(ctx, h.DB)
+	if err != nil {
+		return InitialAdminResult{}, err
+	}
+	if count > 0 {
+		return InitialAdminResult{}, httpapi.HTTPError{Status: http.StatusConflict, Code: "ALREADY_INITIALIZED", Message: "administrator already initialized"}
+	}
+	username := strings.TrimSpace(req.Username)
+	if username == "" {
+		username = "admin"
+	}
+	password := req.Password
+	if password == "" {
+		password = "ChangeMe123!"
+	}
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	description := strings.TrimSpace(req.Description)
+	if description == "" {
+		description = "系统默认管理员"
+	}
+
 	now := h.AuthService.now(ctx)
 	userID, err := h.AuthService.randomID("usr")
 	if err != nil {
-		return SessionBundle{}, err
+		return InitialAdminResult{}, err
 	}
 	if err := CreateUser(ctx, h.DB, CreateUserRequest{
 		ID:                userID,
 		Username:          username,
 		PasswordHash:      h.passwordHashValue(password),
 		Role:              "admin",
-		DisplayName:       username,
-		Description:       "系统默认管理员",
+		DisplayName:       displayName,
+		Description:       description,
 		RoleID:            "role_admin",
 		IsSystem:          true,
 		Status:            "active",
@@ -214,9 +252,9 @@ func (h Handlers) createUserAndSession(ctx context.Context, username, password s
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}); err != nil {
-		return SessionBundle{}, err
+		return InitialAdminResult{}, err
 	}
-	return h.AuthService.CreateSession(ctx, userID, r)
+	return InitialAdminResult{UserID: userID, Username: username}, nil
 }
 
 func (h Handlers) setRefreshCookie(w http.ResponseWriter, token string) {

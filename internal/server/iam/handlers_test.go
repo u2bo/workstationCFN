@@ -127,6 +127,74 @@ func TestHandlersRegisterRoutesBootstrapFlow(t *testing.T) {
 	}
 }
 
+func TestHandlersCreateInitialAdminCreatesSystemAdminWithoutSession(t *testing.T) {
+	sqlDB := newIAMServiceTestDB(t)
+	seedIAMHandlersAdminRole(t, sqlDB)
+	handlers := Handlers{
+		DB:           sqlDB,
+		AuthService:  newIAMTestAuthService(sqlDB),
+		PasswordHash: func(value string) string { return "hash:" + value },
+	}
+
+	result, err := handlers.CreateInitialAdmin(context.Background(), InitialAdminRequest{
+		Username:    "admin",
+		Password:    "StrongPass123!",
+		DisplayName: "Platform Admin",
+		Description: "created during install",
+	})
+	if err != nil {
+		t.Fatalf("create initial admin: %v", err)
+	}
+	if result.UserID == "" || result.Username != "admin" {
+		t.Fatalf("unexpected initial admin result: %+v", result)
+	}
+
+	row, err := GetUser(context.Background(), sqlDB, result.UserID)
+	if err != nil {
+		t.Fatalf("get created admin: %v", err)
+	}
+	if row.PasswordHash != "hash:StrongPass123!" || row.RoleID != "role_admin" || !row.IsSystem {
+		t.Fatalf("unexpected created admin row: %+v", row)
+	}
+	if row.DisplayName != "Platform Admin" || row.Description != "created during install" {
+		t.Fatalf("unexpected profile fields: display=%q description=%q", row.DisplayName, row.Description)
+	}
+	var sessionCount int
+	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessionCount); err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if sessionCount != 0 {
+		t.Fatalf("expected CreateInitialAdmin not to create sessions, got %d", sessionCount)
+	}
+}
+
+func TestHandlersCreateInitialAdminRejectsExistingUsers(t *testing.T) {
+	sqlDB := newIAMServiceTestDB(t)
+	seedIAMHandlersAdminRole(t, sqlDB)
+	seedIAMHandlersUser(t, sqlDB, CreateUserRequest{
+		ID:                "usr_existing",
+		Username:          "admin",
+		PasswordHash:      "hash:old",
+		Role:              "admin",
+		DisplayName:       "Admin",
+		RoleID:            "role_admin",
+		Status:            "active",
+		TokenVersion:      1,
+		PasswordChangedAt: 1000,
+		CreatedAt:         1000,
+		UpdatedAt:         1000,
+	})
+	handlers := Handlers{DB: sqlDB, AuthService: newIAMTestAuthService(sqlDB)}
+
+	_, err := handlers.CreateInitialAdmin(context.Background(), InitialAdminRequest{
+		Username: "admin",
+		Password: "StrongPass123!",
+	})
+	if err == nil {
+		t.Fatalf("expected existing user conflict")
+	}
+}
+
 func newIAMTestAuthService(sqlDB *sql.DB) AuthService {
 	return AuthService{
 		DB:              sqlDB,
