@@ -138,3 +138,26 @@ func TestRolesPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestPlatformServerPermission(t *testing.T) {
+	cases := []struct {
+		name   string
+		path   string
+		method string
+		want   string
+	}{
+		{name: "status view", path: "/api/v1/platform/server-status", method: http.MethodGet, want: PermissionPlatformServerView},
+		{name: "config view", path: "/api/v1/platform/server-config", method: http.MethodGet, want: PermissionPlatformServerView},
+		{name: "config patch", path: "/api/v1/platform/server-config", method: http.MethodPatch, want: PermissionPlatformServerManage},
+		{name: "manual preflight", path: "/api/v1/platform/server-preflight", method: http.MethodPost, want: PermissionPlatformServerManage},
+		{name: "reports view", path: "/api/v1/platform/server-preflight/reports", method: http.MethodGet, want: PermissionPlatformServerView},
+		{name: "components view", path: "/api/v1/platform/server-components", method: http.MethodGet, want: PermissionPlatformServerView},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PlatformServerPermission(tc.path, tc.method); got != tc.want {
+				t.Fatalf("permission = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

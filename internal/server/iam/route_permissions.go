@@ -105,3 +105,14 @@ func RolesPermission(path, method string) string {
 		return PermissionRolesView
 	}
 }
+
+func PlatformServerPermission(path, method string) string {
+	switch {
+	case path == "/api/v1/platform/server-config" && method == http.MethodPatch:
+		return PermissionPlatformServerManage
+	case path == "/api/v1/platform/server-preflight" && method == http.MethodPost:
+		return PermissionPlatformServerManage
+	default:
+		return PermissionPlatformServerView
+	}
+}

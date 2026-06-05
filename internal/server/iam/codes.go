@@ -37,6 +37,8 @@ const (
 	PermissionComputePoolsUpdate      = "compute-pools:update"
 	PermissionComputePoolsDelete      = "compute-pools:delete"
 	PermissionComputePoolsNodesUpdate = "compute-pools:nodes:update"
+	PermissionPlatformServerView      = "platform.server.view"
+	PermissionPlatformServerManage    = "platform.server.manage"
 	PermissionAlertsView              = "alerts:view"
 	PermissionAlertsAcknowledge       = "alerts:ack"
 	PermissionAlertsResolve           = "alerts:resolve"

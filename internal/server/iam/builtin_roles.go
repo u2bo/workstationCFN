@@ -51,6 +51,8 @@ func PermissionCatalog() []string {
 		PermissionComputePoolsUpdate,
 		PermissionComputePoolsDelete,
 		PermissionComputePoolsNodesUpdate,
+		PermissionPlatformServerView,
+		PermissionPlatformServerManage,
 		PermissionAlertsView,
 		PermissionAlertsAcknowledge,
 		PermissionAlertsResolve,

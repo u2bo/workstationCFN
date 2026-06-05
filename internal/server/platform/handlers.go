@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"strings"
 
@@ -9,7 +10,16 @@ import (
 )
 
 type Handlers struct {
-	IssueJoinToken func(context.Context, JoinTokenIssueRequest) (JoinTokenIssueResult, error)
+	IssueJoinToken  func(context.Context, JoinTokenIssueRequest) (JoinTokenIssueResult, error)
+	SQLDB           *sql.DB
+	Env             RuntimeEnvironment
+	Version         string
+	StartedAtMillis int64
+	Preflight       func(context.Context, RuntimeEnvironment) PreflightReport
+	Components      func(context.Context, RuntimeEnvironment) []ComponentStatus
+	K3sStatus       func(context.Context, RuntimeEnvironment) map[string]any
+	NowMillis       func(context.Context) int64
+	NewID           func(prefix string) (string, error)
 }
 
 func (h Handlers) HandleDeployOptions(w http.ResponseWriter, r *http.Request) {
