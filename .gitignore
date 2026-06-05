@@ -28,6 +28,7 @@ exports/
 outputs/
 .tmp-tests/
 .superpowers/
+.worktrees/
 
 # Local editor and OS files
 .vscode/
