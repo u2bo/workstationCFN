@@ -52,3 +52,18 @@ test("compute pool overview supports deletion and localized modal actions", () =
   assert.match(list, /okText="确认"/);
   assert.match(list, /cancelText="取消"/);
 });
+
+test("compute pool pages expose admission rules and resource model", () => {
+  const list = read("src/pages/ComputePoolsPage.tsx");
+  const detail = read("src/pages/ComputePoolDetailPage.tsx");
+  const types = read("src/types.ts");
+
+  assert.match(types, /ComputePoolAdmissionStatus/);
+  assert.match(types, /ComputePoolResourceModel/);
+  assert.match(list, /schedulable/);
+  assert.match(list, /maintenance_enabled/);
+  assert.match(list, /allowed_task_types/);
+  assert.match(list, /default_queue_id/);
+  assert.match(detail, /admission_status/);
+  assert.match(detail, /resource_model/);
+});

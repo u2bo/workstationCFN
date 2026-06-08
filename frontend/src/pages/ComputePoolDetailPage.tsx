@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { App as AntdApp, Button, Card, Descriptions, Modal, Select, Space, Tooltip } from "antd";
+import { App as AntdApp, Button, Card, Descriptions, Modal, Select, Space, Tag, Tooltip } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
@@ -9,9 +9,23 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import { useAuthStore } from "../store/auth";
 import type { ComputeTask, ComputeTaskReservation, WorkstationNode } from "../types";
-import { formatBytes, formatComputeReservationSummary, formatTime, valueOrDash } from "../utils/format";
+import { formatBytes, formatComputeReservationSummary, formatCPUMilli, formatTime, valueOrDash } from "../utils/format";
 import { hasPermission, permissionCodes } from "../utils/permissions";
 import { computePoolDeleteDisabledReason } from "./ComputePoolsPage";
+
+function runtimeResourceTags(runtimeResources?: Record<string, number>) {
+  const entries = Object.entries(runtimeResources || {});
+  if (!entries.length) return "-";
+  return (
+    <Space size={[4, 4]} wrap>
+      {entries.map(([name, count]) => (
+        <Tooltip key={name} title={name}>
+          <Tag>{name}: {count}</Tag>
+        </Tooltip>
+      ))}
+    </Space>
+  );
+}
 
 export function ComputePoolDetailPage({ id, navigate }: { id: string; navigate: (next: string) => void }) {
   const queryClient = useQueryClient();
@@ -119,6 +133,31 @@ export function ComputePoolDetailPage({ id, navigate }: { id: string; navigate: 
           <Descriptions.Item label="已预留内存">{formatBytes(pool?.reserved_memory_bytes)}</Descriptions.Item>
           <Descriptions.Item label="更新时间">{formatTime(pool?.updated_at)}</Descriptions.Item>
           <Descriptions.Item label="描述">{pool?.description || "-"}</Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card className="surface-card" title="准入规则">
+        <Descriptions column={3} size="small">
+          <Descriptions.Item label="准入状态">
+            <Tooltip title={pool?.admission_status?.message || pool?.admission_status?.reason_code || undefined}>
+              <span>{pool?.admission_status?.allowed ? "可调度" : pool?.admission_status?.reason_code || "未评估"}</span>
+            </Tooltip>
+          </Descriptions.Item>
+          <Descriptions.Item label="是否可调度">{pool?.schedulable === false ? "否" : "是"}</Descriptions.Item>
+          <Descriptions.Item label="默认队列">{valueOrDash(pool?.default_queue_id)}</Descriptions.Item>
+          <Descriptions.Item label="允许任务类型">{pool?.allowed_task_types?.length ? pool.allowed_task_types.join(", ") : "全部"}</Descriptions.Item>
+          <Descriptions.Item label="维护窗口">{pool?.maintenance_enabled ? "启用" : "未启用"}</Descriptions.Item>
+          <Descriptions.Item label="维护结束">{pool?.maintenance_ends_at ? formatTime(pool.maintenance_ends_at) : "-"}</Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card className="surface-card" title="异构资源映射">
+        <Descriptions column={3} size="small">
+          <Descriptions.Item label="CPU 容量">{formatCPUMilli(pool?.resource_model?.cpu_milli)}</Descriptions.Item>
+          <Descriptions.Item label="内存容量">{formatBytes(pool?.resource_model?.memory_bytes)}</Descriptions.Item>
+          <Descriptions.Item label="GPU">{valueOrDash(pool?.resource_model?.gpu_count ?? pool?.total_gpu_count)}</Descriptions.Item>
+          <Descriptions.Item label="NPU">{valueOrDash(pool?.resource_model?.npu_count ?? pool?.total_npu_count)}</Descriptions.Item>
+          <Descriptions.Item label="GPU 显存">{formatBytes(pool?.resource_model?.gpu_memory_bytes)}</Descriptions.Item>
+          <Descriptions.Item label="GPU Runtime 资源名">{String(pool?.resource_mapping?.gpu_runtime_resource_name || "nvidia.com/gpu")}</Descriptions.Item>
+          <Descriptions.Item label="Runtime Resources" span={3}>{runtimeResourceTags(pool?.resource_model?.runtime_resources)}</Descriptions.Item>
         </Descriptions>
       </Card>
       <Card className="surface-card" title="池内节点">

@@ -240,6 +240,38 @@ export type ComputePoolStatus = "active" | "disabled" | "maintenance";
 export type ComputePoolType = "cpu" | "gpu" | "npu" | "mixed";
 export type SchedulingMode = "auto" | "pool" | "node";
 
+export interface ComputePoolAdmissionStatus {
+  allowed: boolean;
+  reason_code?: string;
+  message?: string;
+  maintenance_ends_at?: string | number;
+  default_queue_id?: string;
+  allowed_task_types?: string[];
+}
+
+export interface ComputePoolResourceAccelerator {
+  type?: string;
+  vendor?: string;
+  model?: string;
+  count?: number;
+  memory_bytes?: number;
+  runtime_resource_name?: string;
+  source?: string;
+}
+
+export interface ComputePoolResourceModel {
+  cpu_milli?: number;
+  cpu_milli_known?: boolean;
+  memory_bytes?: number;
+  memory_known?: boolean;
+  disk_bytes?: number;
+  gpu_count?: number;
+  gpu_memory_bytes?: number;
+  npu_count?: number;
+  accelerators?: ComputePoolResourceAccelerator[];
+  runtime_resources?: Record<string, number>;
+}
+
 export interface ComputePool {
   id: string;
   name: string;
@@ -248,6 +280,17 @@ export interface ComputePool {
   status: ComputePoolStatus | string;
   max_active_tasks?: number | null;
   labels?: Record<string, unknown>;
+  schedulable?: boolean;
+  maintenance_enabled?: boolean;
+  maintenance_starts_at?: string | number | null;
+  maintenance_ends_at?: string | number | null;
+  allowed_task_types?: string[];
+  default_queue_id?: string | null;
+  default_queue_name?: string;
+  admission_rules?: Record<string, unknown>;
+  resource_mapping?: Record<string, unknown>;
+  admission_status?: ComputePoolAdmissionStatus;
+  resource_model?: ComputePoolResourceModel;
   node_count?: number;
   online_node_count?: number;
   schedulable_node_count?: number;
