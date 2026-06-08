@@ -54,6 +54,16 @@ func TestPoolResourceSummaryRuntimeSummarizesNodesCapacityAndReservations(t *tes
 	if summary["reserved_gpu_count"] != int64(1) || summary["reserved_npu_count"] != int64(1) || summary["active_task_count"] != int64(3) {
 		t.Fatalf("unexpected summary totals: %+v", summary)
 	}
+	model, ok := summary["resource_model"].(PoolResourceModel)
+	if !ok {
+		t.Fatalf("expected resource_model in summary, got %+v", summary["resource_model"])
+	}
+	if model.GPUCount != int64(2) || model.NPUCount != int64(1) {
+		t.Fatalf("resource model should only include online schedulable workers, got %+v", model)
+	}
+	if model.RuntimeResources["nvidia.com/gpu"] != int64(2) {
+		t.Fatalf("expected fallback GPU runtime resource, got %+v", model.RuntimeResources)
+	}
 }
 
 func TestPoolResourceSummaryRuntimeReturnsCapacityError(t *testing.T) {

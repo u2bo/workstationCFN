@@ -1,0 +1,52 @@
+package compute
+
+import "testing"
+
+func TestBuildPoolResourceModelAggregatesCPUAndAccelerators(t *testing.T) {
+	model := BuildPoolResourceModel([]PoolResourceModelNode{
+		{
+			ID:          "node_1",
+			Online:      true,
+			Schedulable: true,
+			Capacity: NodeCapacityRecord{
+				CPUMilliKnown: true,
+				CPUMilli:      16000,
+				MemoryKnown:   true,
+				MemoryBytes:   64 << 30,
+				GPUCount:      1,
+			},
+			Accelerators: []PoolResourceAccelerator{{
+				Type:                "gpu",
+				Vendor:              "nvidia",
+				Model:               "RTX 4090",
+				Count:               1,
+				MemoryBytes:         24 << 30,
+				RuntimeResourceName: "nvidia.com/gpu",
+				Source:              "agent",
+			}},
+		},
+		{
+			ID:          "node_2",
+			Online:      false,
+			Schedulable: false,
+			Capacity: NodeCapacityRecord{
+				CPUMilliKnown: true,
+				CPUMilli:      8000,
+				NPUCount:      1,
+			},
+		},
+	})
+
+	if model.CPUMilli != 16000 || model.GPUCount != 1 || model.NPUCount != 0 {
+		t.Fatalf("unexpected model: %+v", model)
+	}
+	if !model.CPUMilliKnown || !model.MemoryKnown || model.MemoryBytes != 64<<30 {
+		t.Fatalf("expected known cpu and memory capacity, got %+v", model)
+	}
+	if model.RuntimeResources["nvidia.com/gpu"] != int64(1) {
+		t.Fatalf("runtime resource not aggregated: %+v", model.RuntimeResources)
+	}
+	if len(model.Accelerators) != 1 || model.Accelerators[0].MemoryBytes != 24<<30 {
+		t.Fatalf("accelerator details not preserved: %+v", model.Accelerators)
+	}
+}

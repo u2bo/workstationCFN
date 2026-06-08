@@ -4,7 +4,6 @@ import (
 	"context"
 
 	serverShared "workstation-cfn/internal/server/shared"
-
 )
 
 type PoolResourceSummaryNode struct {
@@ -26,9 +25,9 @@ func DerivePoolResourceSummaryNode(id, status, schedulingState, nodeRole string,
 }
 
 type PoolResourceSummaryRuntime struct {
-	CountActiveTasks  func(context.Context, string) (int64, error)
-	NodeCapacity      func(context.Context, string) (NodeCapacityRecord, error)
-	ReservationUsage  func(context.Context, string) (ReservationUsageRecord, error)
+	CountActiveTasks func(context.Context, string) (int64, error)
+	NodeCapacity     func(context.Context, string) (NodeCapacityRecord, error)
+	ReservationUsage func(context.Context, string) (ReservationUsageRecord, error)
 }
 
 func NewDBPoolResourceSummaryRuntime(dbBackedCount func(context.Context, string) (int64, error), dbBackedCapacity func(context.Context, string) (NodeCapacityRecord, error), dbBackedUsage func(context.Context, string) (ReservationUsageRecord, error)) PoolResourceSummaryRuntime {
@@ -52,17 +51,25 @@ func (r PoolResourceSummaryRuntime) Summarize(ctx context.Context, poolID string
 		"reserved_npu_count":     int64(0),
 		"active_task_count":      int64(0),
 	}
+	modelNodes := make([]PoolResourceModelNode, 0, len(nodes))
 	for _, node := range nodes {
+		schedulable := node.Status == "online" && node.SchedulingState == "active" && !serverShared.IsControlPlaneRole(node.NodeRole) && node.SchedulerReady
 		if node.Status == "online" {
 			summary["online_node_count"] = summary["online_node_count"].(int64) + 1
 		}
-		if node.Status == "online" && node.SchedulingState == "active" && !serverShared.IsControlPlaneRole(node.NodeRole) && node.SchedulerReady {
+		if schedulable {
 			summary["schedulable_node_count"] = summary["schedulable_node_count"].(int64) + 1
 		}
 		capacity, err := r.nodeCapacity(ctx, node.ID)
 		if err != nil {
 			return nil, err
 		}
+		modelNodes = append(modelNodes, PoolResourceModelNode{
+			ID:          node.ID,
+			Online:      node.Status == "online",
+			Schedulable: schedulable,
+			Capacity:    capacity,
+		})
 		summary["total_gpu_count"] = summary["total_gpu_count"].(int64) + capacity.GPUCount
 		summary["total_npu_count"] = summary["total_npu_count"].(int64) + capacity.NPUCount
 		usage, err := r.reservationUsage(ctx, node.ID)
@@ -79,6 +86,9 @@ func (r PoolResourceSummaryRuntime) Summarize(ctx context.Context, poolID string
 		return nil, err
 	}
 	summary["active_task_count"] = activeTasks
+	model := BuildPoolResourceModel(modelNodes)
+	summary["resource_model"] = model
+	summary["gpu_memory_bytes"] = model.GPUMemoryBytes
 	return summary, nil
 }
 
