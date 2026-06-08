@@ -69,3 +69,32 @@ func TestSummarizeCountsResourcesAndStates(t *testing.T) {
 		t.Fatalf("unexpected resource summary: %+v", summary)
 	}
 }
+
+func TestSummarizeCountsTopologyReadiness(t *testing.T) {
+	summary := Summarize(GraphInput{
+		Nodes: []GraphNode{
+			{
+				ID:                      "node1",
+				Status:                  "online",
+				HardwareTopologySummary: map[string]any{"status": "ok", "high_speed_nic_count": 2, "rdma_capable": true, "warnings": []string{"distance unknown"}},
+			},
+			{
+				ID:                      "node2",
+				Status:                  "online",
+				HardwareTopologySummary: map[string]any{"status": "partial", "high_speed_nic_count": 1, "rdma_capable": false, "warnings": []any{"missing lspci"}},
+			},
+			{
+				ID:                      "node3",
+				Status:                  "offline",
+				HardwareTopologySummary: map[string]any{"status": "ok", "high_speed_nic_count": 4, "rdma_capable": true},
+			},
+		},
+	})
+
+	if summary.TopologyReadyNodeCount != 1 || summary.HighSpeedNICCount != 3 || summary.RDMACapableNodeCount != 1 {
+		t.Fatalf("unexpected topology readiness summary: %+v", summary)
+	}
+	if len(summary.TopologyWarnings) != 2 {
+		t.Fatalf("expected topology warnings, got %+v", summary.TopologyWarnings)
+	}
+}

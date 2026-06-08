@@ -12,16 +12,21 @@ type PoolResourceSummaryNode struct {
 	SchedulingState string
 	NodeRole        string
 	SchedulerReady  bool
+	Topology        PoolResourceTopology
 }
 
-func DerivePoolResourceSummaryNode(id, status, schedulingState, nodeRole string, k8sReady bool, schedulerStatus map[string]any) PoolResourceSummaryNode {
-	return PoolResourceSummaryNode{
+func DerivePoolResourceSummaryNode(id, status, schedulingState, nodeRole string, k8sReady bool, schedulerStatus map[string]any, topology ...map[string]any) PoolResourceSummaryNode {
+	node := PoolResourceSummaryNode{
 		ID:              id,
 		Status:          status,
 		SchedulingState: schedulingState,
 		NodeRole:        nodeRole,
 		SchedulerReady:  serverShared.SchedulerReadyForWorkloads(k8sReady, serverShared.StringValue(schedulerStatus["status"])),
 	}
+	if len(topology) > 0 {
+		node.Topology = PoolResourceTopologyFromMap(topology[0])
+	}
+	return node
 }
 
 type PoolResourceSummaryRuntime struct {
@@ -69,6 +74,7 @@ func (r PoolResourceSummaryRuntime) Summarize(ctx context.Context, poolID string
 			Online:      node.Status == "online",
 			Schedulable: schedulable,
 			Capacity:    capacity,
+			Topology:    node.Topology,
 		})
 		summary["total_gpu_count"] = summary["total_gpu_count"].(int64) + capacity.GPUCount
 		summary["total_npu_count"] = summary["total_npu_count"].(int64) + capacity.NPUCount

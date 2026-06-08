@@ -219,6 +219,7 @@ func computePoolResourceSummaryNodesFromMaps(nodes []map[string]any) []servercom
 			servershared.StringValue(node["node_role"]),
 			servercompute.BoolValue(node["k8s_ready"]),
 			mapValue(node["scheduler_status"]),
+			mapValue(node["hardware_topology_summary"]),
 		))
 	}
 	return items

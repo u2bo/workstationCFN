@@ -128,12 +128,14 @@ function statusMatches(status: unknown, statusFilter: string) {
 function isNodeAbnormal(node: ResourceTopologyNode) {
   const status = normalize(node.status);
   const schedulerStatus = normalize(node.scheduler_status?.status);
+  const topologyStatus = hardwareTopologyStatus(node);
   return (
     ["offline", "abnormal", "isolated", "missing", "unavailable"].includes(status) ||
     node.scheduling_state === "isolated" ||
     schedulerStatus === "unavailable" ||
     schedulerStatus === "not_ready" ||
     schedulerStatus === "missing" ||
+    ["failed", "expired"].includes(topologyStatus) ||
     (node.node_role === "worker" && node.k8s_ready === false)
   );
 }
@@ -179,6 +181,20 @@ function nodeGPUCount(node: ResourceTopologyNode) {
   return numeric(node.accelerator_summary?.gpu_count) || numeric(node.accelerator_summary?.count);
 }
 
+function hardwareTopologyStatus(node: ResourceTopologyNode) {
+  return normalize(node.hardware_topology_summary?.status);
+}
+
+function topologyStatusText(node: ResourceTopologyNode) {
+  return node.hardware_topology_summary?.status || "-";
+}
+
+function topologyNetworkText(node: ResourceTopologyNode) {
+  const summary = node.hardware_topology_summary;
+  if (!summary) return "-";
+  return `高速网卡 ${numeric(summary.high_speed_nic_count)} / RDMA ${summary.rdma_capable ? "是" : "否"}`;
+}
+
 const poolAdmissionMaintenanceCode = "POOL_IN_MAINTENANCE";
 const poolAdmissionNotSchedulableCode = "POOL_NOT_SCHEDULABLE";
 
@@ -216,8 +232,11 @@ function topologyPoolTone(group: DiagramPoolGroup) {
 function topologyNodeTone(node: ResourceTopologyNode) {
   const status = normalize(node.status);
   const schedulerStatus = normalize(node.scheduler_status?.status);
+  const topologyStatus = hardwareTopologyStatus(node);
   if (["isolated", "disabled"].includes(status) || node.scheduling_state === "isolated") return "disabled";
   if (["offline", "missing", "unavailable"].includes(status) || ["missing", "unavailable"].includes(schedulerStatus)) return "offline";
+  if (["failed", "expired"].includes(topologyStatus)) return "danger";
+  if (["partial"].includes(topologyStatus)) return "warning";
   if (isNodeAbnormal(node)) return "danger";
   if (["online", "running", "ready"].includes(status) || node.k8s_ready === true) return "online";
   return "normal";
@@ -392,7 +411,8 @@ function buildTopologyFlow(
           metrics: [
             `CPU ${formatPercent(node.resource_summary?.cpu_usage_percent)}`,
             `内存 ${formatPercent(node.resource_summary?.memory_usage_percent)}`,
-            `GPU ${nodeGPUCount(node)}`
+            `GPU ${nodeGPUCount(node)}`,
+            `拓扑 ${topologyStatusText(node)}`
           ]
         }
       });
@@ -666,6 +686,8 @@ export function ResourceTopologyPage({ navigate }: { navigate: (next: string) =>
           ["类型", valueOrDash(node.node_type)],
           ["调度器", node.scheduler_status?.status || "-"],
           ["CPU", formatPercent(node.resource_summary?.cpu_usage_percent)],
+          ["拓扑", topologyStatusText(node)],
+          ["高速网卡/RDMA", topologyNetworkText(node)],
           ["内存", formatPercent(node.resource_summary?.memory_usage_percent)],
           ["算力池", node.pool_name || "-"]
         ]
@@ -754,6 +776,8 @@ export function ResourceTopologyPage({ navigate }: { navigate: (next: string) =>
     ["算力池", summary.pool_count || 0],
     ["在线节点 / 可调度", `${summary.online_node_count || 0} / ${summary.schedulable_node_count || 0}`],
     ["GPU 预留", `${summary.reserved_gpu_count || 0} / ${summary.total_gpu_count || 0}`],
+    ["拓扑就绪", `${summary.topology_ready_node_count || 0} / ${summary.online_node_count || 0}`],
+    ["高速网卡 / RDMA", `${summary.high_speed_nic_count || 0} / ${summary.rdma_capable_node_count || 0}`],
     ["服务异常", `${summary.abnormal_service_count || 0} / ${summary.service_count || 0}`],
     ["运行任务", summary.running_task_count || 0],
     ["排队/阻塞", `${summary.queued_task_count || 0} / ${summary.blocked_task_count || 0}`],
@@ -972,6 +996,7 @@ export function ResourceTopologyPage({ navigate }: { navigate: (next: string) =>
                               <span>CPU {formatPercent(node.resource_summary?.cpu_usage_percent)}</span>
                               <span>内存 {formatPercent(node.resource_summary?.memory_usage_percent)}</span>
                               <span>GPU {numeric(node.accelerator_summary?.count)}</span>
+                              <span>拓扑 {topologyStatusText(node)}</span>
                               <span>调度器 {node.scheduler_status?.status || "-"}</span>
                             </div>
                             {alertCount ? (

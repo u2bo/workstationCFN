@@ -19,14 +19,15 @@ type GraphInput struct {
 }
 
 type GraphNode struct {
-	ID              string
-	PoolID          string
-	Status          string
-	SchedulingState string
-	NodeRole        string
-	K8sReady        bool
-	SchedulerStatus map[string]any
-	Accelerators    []map[string]any
+	ID                      string
+	PoolID                  string
+	Status                  string
+	SchedulingState         string
+	NodeRole                string
+	K8sReady                bool
+	SchedulerStatus         map[string]any
+	Accelerators            []map[string]any
+	HardwareTopologySummary map[string]any
 }
 
 type GraphService struct {
@@ -54,20 +55,24 @@ type Edge struct {
 }
 
 type Summary struct {
-	PoolCount            int64
-	NodeCount            int64
-	OnlineNodeCount      int64
-	SchedulableNodeCount int64
-	ServiceCount         int64
-	AbnormalServiceCount int64
-	RunningTaskCount     int64
-	QueuedTaskCount      int64
-	BlockedTaskCount     int64
-	FailedTaskCount      int64
-	AlertCount           int64
-	TotalGPUCount        int64
-	ReservedGPUCount     int64
-	ReservedNPUCount     int64
+	PoolCount              int64
+	NodeCount              int64
+	OnlineNodeCount        int64
+	SchedulableNodeCount   int64
+	ServiceCount           int64
+	AbnormalServiceCount   int64
+	RunningTaskCount       int64
+	QueuedTaskCount        int64
+	BlockedTaskCount       int64
+	FailedTaskCount        int64
+	AlertCount             int64
+	TotalGPUCount          int64
+	ReservedGPUCount       int64
+	ReservedNPUCount       int64
+	TopologyReadyNodeCount int64
+	HighSpeedNICCount      int64
+	RDMACapableNodeCount   int64
+	TopologyWarnings       []string
 }
 
 func BuildEdges(input GraphInput) []Edge {
@@ -152,6 +157,22 @@ func Summarize(input GraphInput) Summary {
 				summary.TotalGPUCount++
 			}
 		}
+		if node.Status == "online" {
+			topology := node.HardwareTopologySummary
+			if strings.EqualFold(stringValue(topology["status"]), "ok") {
+				summary.TopologyReadyNodeCount++
+			}
+			summary.HighSpeedNICCount += intValue(topology["high_speed_nic_count"])
+			if boolGraphValue(topology["rdma_capable"]) {
+				summary.RDMACapableNodeCount++
+			}
+			for _, warning := range stringSliceValue(topology["warnings"]) {
+				if warning == "" {
+					continue
+				}
+				summary.TopologyWarnings = append(summary.TopologyWarnings, node.ID+": "+warning)
+			}
+		}
 	}
 	for _, service := range input.Services {
 		if ServiceAbnormal(ServiceState{Status: service.Status, HealthStatus: service.HealthStatus, LastError: service.LastError}) {
@@ -177,6 +198,36 @@ func Summarize(input GraphInput) Summary {
 		}
 	}
 	return summary
+}
+
+func boolGraphValue(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		parsed, _ := strconv.ParseBool(strings.TrimSpace(typed))
+		return parsed
+	default:
+		return false
+	}
+}
+
+func stringSliceValue(value any) []string {
+	switch typed := value.(type) {
+	case []string:
+		return typed
+	case []any:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			text := strings.TrimSpace(stringValue(item))
+			if text != "" {
+				items = append(items, text)
+			}
+		}
+		return items
+	default:
+		return nil
+	}
 }
 
 func stringValue(value any) string {

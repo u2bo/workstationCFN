@@ -33,20 +33,24 @@ type ResponseEdge struct {
 }
 
 type ResponseSummary struct {
-	PoolCount            int64 `json:"pool_count"`
-	NodeCount            int64 `json:"node_count"`
-	OnlineNodeCount      int64 `json:"online_node_count"`
-	SchedulableNodeCount int64 `json:"schedulable_node_count"`
-	ServiceCount         int64 `json:"service_count"`
-	AbnormalServiceCount int64 `json:"abnormal_service_count"`
-	RunningTaskCount     int64 `json:"running_task_count"`
-	QueuedTaskCount      int64 `json:"queued_task_count"`
-	BlockedTaskCount     int64 `json:"blocked_task_count"`
-	FailedTaskCount      int64 `json:"failed_task_count"`
-	AlertCount           int64 `json:"alert_count"`
-	TotalGPUCount        int64 `json:"total_gpu_count"`
-	ReservedGPUCount     int64 `json:"reserved_gpu_count"`
-	ReservedNPUCount     int64 `json:"reserved_npu_count"`
+	PoolCount              int64    `json:"pool_count"`
+	NodeCount              int64    `json:"node_count"`
+	OnlineNodeCount        int64    `json:"online_node_count"`
+	SchedulableNodeCount   int64    `json:"schedulable_node_count"`
+	ServiceCount           int64    `json:"service_count"`
+	AbnormalServiceCount   int64    `json:"abnormal_service_count"`
+	RunningTaskCount       int64    `json:"running_task_count"`
+	QueuedTaskCount        int64    `json:"queued_task_count"`
+	BlockedTaskCount       int64    `json:"blocked_task_count"`
+	FailedTaskCount        int64    `json:"failed_task_count"`
+	AlertCount             int64    `json:"alert_count"`
+	TotalGPUCount          int64    `json:"total_gpu_count"`
+	ReservedGPUCount       int64    `json:"reserved_gpu_count"`
+	ReservedNPUCount       int64    `json:"reserved_npu_count"`
+	TopologyReadyNodeCount int64    `json:"topology_ready_node_count"`
+	HighSpeedNICCount      int64    `json:"high_speed_nic_count"`
+	RDMACapableNodeCount   int64    `json:"rdma_capable_node_count"`
+	TopologyWarnings       []string `json:"topology_warnings,omitempty"`
 }
 
 func BuildResponse(data Data) Response {
@@ -65,20 +69,24 @@ func BuildResponse(data Data) Response {
 	}
 	return Response{
 		Summary: ResponseSummary{
-			PoolCount:            serverSummary.PoolCount,
-			NodeCount:            serverSummary.NodeCount,
-			OnlineNodeCount:      serverSummary.OnlineNodeCount,
-			SchedulableNodeCount: serverSummary.SchedulableNodeCount,
-			ServiceCount:         serverSummary.ServiceCount,
-			AbnormalServiceCount: serverSummary.AbnormalServiceCount,
-			RunningTaskCount:     serverSummary.RunningTaskCount,
-			QueuedTaskCount:      serverSummary.QueuedTaskCount,
-			BlockedTaskCount:     serverSummary.BlockedTaskCount,
-			FailedTaskCount:      serverSummary.FailedTaskCount,
-			AlertCount:           serverSummary.AlertCount,
-			TotalGPUCount:        serverSummary.TotalGPUCount,
-			ReservedGPUCount:     serverSummary.ReservedGPUCount,
-			ReservedNPUCount:     serverSummary.ReservedNPUCount,
+			PoolCount:              serverSummary.PoolCount,
+			NodeCount:              serverSummary.NodeCount,
+			OnlineNodeCount:        serverSummary.OnlineNodeCount,
+			SchedulableNodeCount:   serverSummary.SchedulableNodeCount,
+			ServiceCount:           serverSummary.ServiceCount,
+			AbnormalServiceCount:   serverSummary.AbnormalServiceCount,
+			RunningTaskCount:       serverSummary.RunningTaskCount,
+			QueuedTaskCount:        serverSummary.QueuedTaskCount,
+			BlockedTaskCount:       serverSummary.BlockedTaskCount,
+			FailedTaskCount:        serverSummary.FailedTaskCount,
+			AlertCount:             serverSummary.AlertCount,
+			TotalGPUCount:          serverSummary.TotalGPUCount,
+			ReservedGPUCount:       serverSummary.ReservedGPUCount,
+			ReservedNPUCount:       serverSummary.ReservedNPUCount,
+			TopologyReadyNodeCount: serverSummary.TopologyReadyNodeCount,
+			HighSpeedNICCount:      serverSummary.HighSpeedNICCount,
+			RDMACapableNodeCount:   serverSummary.RDMACapableNodeCount,
+			TopologyWarnings:       serverSummary.TopologyWarnings,
 		},
 		Pools:         data.Pools,
 		Queues:        data.Queues,
@@ -96,14 +104,15 @@ func graphInputFromData(data Data) GraphInput {
 	nodes := make([]GraphNode, 0, len(data.Nodes))
 	for _, node := range data.Nodes {
 		nodes = append(nodes, GraphNode{
-			ID:              stringValue(node["id"]),
-			PoolID:          stringValue(node["pool_id"]),
-			Status:          stringValue(node["status"]),
-			SchedulingState: stringValue(node["scheduling_state"]),
-			NodeRole:        stringValue(node["node_role"]),
-			K8sReady:        boolValue(node["k8s_ready"]),
-			SchedulerStatus: mapValue(node["scheduler_status"]),
-			Accelerators:    sliceMapValue(node["accelerators"]),
+			ID:                      stringValue(node["id"]),
+			PoolID:                  stringValue(node["pool_id"]),
+			Status:                  stringValue(node["status"]),
+			SchedulingState:         stringValue(node["scheduling_state"]),
+			NodeRole:                stringValue(node["node_role"]),
+			K8sReady:                boolValue(node["k8s_ready"]),
+			SchedulerStatus:         mapValue(node["scheduler_status"]),
+			Accelerators:            sliceMapValue(node["accelerators"]),
+			HardwareTopologySummary: mapValue(node["hardware_topology_summary"]),
 		})
 	}
 	services := make([]GraphService, 0, len(data.Services))

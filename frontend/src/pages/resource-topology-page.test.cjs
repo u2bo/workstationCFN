@@ -175,3 +175,15 @@ test("resource topology surfaces pool admission and resource model state", () =>
   assert.match(page, /POOL_IN_MAINTENANCE|POOL_NOT_SCHEDULABLE/);
   assert.match(page, /resource_model/);
 });
+
+test("resource topology surfaces hardware topology readiness", () => {
+  const page = read("src/pages/ResourceTopologyPage.tsx");
+  const types = read("src/types.ts");
+
+  assert.match(types, /topology_ready_node_count/);
+  assert.match(types, /high_speed_nic_count/);
+  assert.match(types, /rdma_capable_node_count/);
+  assert.match(page, /hardware_topology_summary/);
+  assert.match(page, /拓扑就绪/);
+  assert.match(page, /高速网卡 \/ RDMA/);
+});

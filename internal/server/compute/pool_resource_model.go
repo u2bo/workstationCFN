@@ -1,18 +1,28 @@
 package compute
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type PoolResourceModel struct {
-	CPUMilli         int64                     `json:"cpu_milli"`
-	CPUMilliKnown    bool                      `json:"cpu_milli_known"`
-	MemoryBytes      int64                     `json:"memory_bytes"`
-	MemoryKnown      bool                      `json:"memory_known"`
-	DiskBytes        int64                     `json:"disk_bytes,omitempty"`
-	GPUCount         int64                     `json:"gpu_count"`
-	GPUMemoryBytes   int64                     `json:"gpu_memory_bytes"`
-	NPUCount         int64                     `json:"npu_count"`
-	Accelerators     []PoolResourceAccelerator `json:"accelerators"`
-	RuntimeResources map[string]int64          `json:"runtime_resources"`
+	CPUMilli               int64                     `json:"cpu_milli"`
+	CPUMilliKnown          bool                      `json:"cpu_milli_known"`
+	MemoryBytes            int64                     `json:"memory_bytes"`
+	MemoryKnown            bool                      `json:"memory_known"`
+	DiskBytes              int64                     `json:"disk_bytes,omitempty"`
+	GPUCount               int64                     `json:"gpu_count"`
+	GPUMemoryBytes         int64                     `json:"gpu_memory_bytes"`
+	NPUCount               int64                     `json:"npu_count"`
+	Accelerators           []PoolResourceAccelerator `json:"accelerators"`
+	RuntimeResources       map[string]int64          `json:"runtime_resources"`
+	TopologyReadyNodeCount int64                     `json:"topology_ready_node_count"`
+	HighSpeedNICCount      int64                     `json:"high_speed_nic_count"`
+	RDMACapableNodeCount   int64                     `json:"rdma_capable_node_count"`
+	NetworkInterfaceCount  int64                     `json:"network_interface_count"`
+	PCIeDeviceCount        int64                     `json:"pcie_device_count"`
+	NUMANodeCount          int64                     `json:"numa_node_count"`
+	TopologyWarnings       []string                  `json:"topology_warnings,omitempty"`
 }
 
 type PoolResourceAccelerator struct {
@@ -31,6 +41,17 @@ type PoolResourceModelNode struct {
 	Schedulable  bool
 	Capacity     NodeCapacityRecord
 	Accelerators []PoolResourceAccelerator
+	Topology     PoolResourceTopology
+}
+
+type PoolResourceTopology struct {
+	Status                string
+	HighSpeedNICCount     int64
+	RDMACapable           bool
+	NetworkInterfaceCount int64
+	PCIeDeviceCount       int64
+	NUMANodeCount         int64
+	Warnings              []string
 }
 
 func BuildPoolResourceModel(nodes []PoolResourceModelNode) PoolResourceModel {
@@ -47,12 +68,46 @@ func BuildPoolResourceModel(nodes []PoolResourceModelNode) PoolResourceModel {
 		counted = true
 		applyPoolResourceCapacity(&model, node.Capacity)
 		applyPoolResourceAccelerators(&model, node.Capacity, node.Accelerators)
+		applyPoolResourceTopology(&model, node)
 	}
 	if !counted {
 		model.CPUMilliKnown = false
 		model.MemoryKnown = false
 	}
 	return model
+}
+
+func applyPoolResourceTopology(model *PoolResourceModel, node PoolResourceModelNode) {
+	topology := node.Topology
+	if strings.EqualFold(topology.Status, "ok") {
+		model.TopologyReadyNodeCount++
+	}
+	model.HighSpeedNICCount += topology.HighSpeedNICCount
+	if topology.RDMACapable {
+		model.RDMACapableNodeCount++
+	}
+	model.NetworkInterfaceCount += topology.NetworkInterfaceCount
+	model.PCIeDeviceCount += topology.PCIeDeviceCount
+	model.NUMANodeCount += topology.NUMANodeCount
+	for _, warning := range topology.Warnings {
+		warning = strings.TrimSpace(warning)
+		if warning == "" {
+			continue
+		}
+		model.TopologyWarnings = append(model.TopologyWarnings, fmt.Sprintf("%s: %s", node.ID, warning))
+	}
+}
+
+func PoolResourceTopologyFromMap(value map[string]any) PoolResourceTopology {
+	return PoolResourceTopology{
+		Status:                strings.TrimSpace(stringValue(value["status"])),
+		HighSpeedNICCount:     intValue(value["high_speed_nic_count"]),
+		RDMACapable:           BoolValue(value["rdma_capable"]),
+		NetworkInterfaceCount: intValue(value["network_interface_count"]),
+		PCIeDeviceCount:       intValue(value["pcie_device_count"]),
+		NUMANodeCount:         intValue(value["numa_node_count"]),
+		Warnings:              stringSliceFromAny(value["warnings"]),
+	}
 }
 
 func applyPoolResourceCapacity(model *PoolResourceModel, capacity NodeCapacityRecord) {
@@ -125,5 +180,23 @@ func normalizePoolResourceType(value string) string {
 		return "npu"
 	default:
 		return text
+	}
+}
+
+func stringSliceFromAny(value any) []string {
+	switch typed := value.(type) {
+	case []string:
+		return typed
+	case []any:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			text := strings.TrimSpace(stringValue(item))
+			if text != "" {
+				items = append(items, text)
+			}
+		}
+		return items
+	default:
+		return nil
 	}
 }

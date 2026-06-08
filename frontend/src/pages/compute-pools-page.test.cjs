@@ -67,3 +67,14 @@ test("compute pool pages expose admission rules and resource model", () => {
   assert.match(detail, /admission_status/);
   assert.match(detail, /resource_model/);
 });
+
+test("compute pool detail surfaces topology readiness in resource model", () => {
+  const detail = read("src/pages/ComputePoolDetailPage.tsx");
+  const types = read("src/types.ts");
+
+  assert.match(types, /topology_ready_node_count/);
+  assert.match(types, /high_speed_nic_count/);
+  assert.match(types, /rdma_capable_node_count/);
+  assert.match(detail, /拓扑就绪节点/);
+  assert.match(detail, /高速网卡\/RDMA/);
+});

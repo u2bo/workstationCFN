@@ -322,6 +322,13 @@ export interface ComputePoolResourceModel {
   npu_count?: number;
   accelerators?: ComputePoolResourceAccelerator[];
   runtime_resources?: Record<string, number>;
+  topology_ready_node_count?: number;
+  high_speed_nic_count?: number;
+  rdma_capable_node_count?: number;
+  network_interface_count?: number;
+  pcie_device_count?: number;
+  numa_node_count?: number;
+  topology_warnings?: string[];
 }
 
 export interface ComputePool {
@@ -897,6 +904,10 @@ export interface ResourceTopologySummary {
   total_gpu_count?: number;
   reserved_gpu_count?: number;
   reserved_npu_count?: number;
+  topology_ready_node_count?: number;
+  high_speed_nic_count?: number;
+  rdma_capable_node_count?: number;
+  topology_warnings?: string[];
 }
 
 export interface ResourceTopologyEdge {

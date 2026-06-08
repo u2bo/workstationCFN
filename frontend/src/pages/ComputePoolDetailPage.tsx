@@ -157,6 +157,9 @@ export function ComputePoolDetailPage({ id, navigate }: { id: string; navigate: 
           <Descriptions.Item label="NPU">{valueOrDash(pool?.resource_model?.npu_count ?? pool?.total_npu_count)}</Descriptions.Item>
           <Descriptions.Item label="GPU 显存">{formatBytes(pool?.resource_model?.gpu_memory_bytes)}</Descriptions.Item>
           <Descriptions.Item label="GPU Runtime 资源名">{String(pool?.resource_mapping?.gpu_runtime_resource_name || "nvidia.com/gpu")}</Descriptions.Item>
+          <Descriptions.Item label="拓扑就绪节点">{valueOrDash(pool?.resource_model?.topology_ready_node_count)}</Descriptions.Item>
+          <Descriptions.Item label="高速网卡/RDMA">{`${valueOrDash(pool?.resource_model?.high_speed_nic_count)} / ${valueOrDash(pool?.resource_model?.rdma_capable_node_count)}`}</Descriptions.Item>
+          <Descriptions.Item label="拓扑告警">{pool?.resource_model?.topology_warnings?.length || 0}</Descriptions.Item>
           <Descriptions.Item label="Runtime Resources" span={3}>{runtimeResourceTags(pool?.resource_model?.runtime_resources)}</Descriptions.Item>
         </Descriptions>
       </Card>

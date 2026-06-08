@@ -50,3 +50,53 @@ func TestBuildPoolResourceModelAggregatesCPUAndAccelerators(t *testing.T) {
 		t.Fatalf("accelerator details not preserved: %+v", model.Accelerators)
 	}
 }
+
+func TestBuildPoolResourceModelAggregatesTopologyReadiness(t *testing.T) {
+	model := BuildPoolResourceModel([]PoolResourceModelNode{
+		{
+			ID:          "node_1",
+			Online:      true,
+			Schedulable: true,
+			Topology: PoolResourceTopology{
+				Status:                "ok",
+				HighSpeedNICCount:     2,
+				RDMACapable:           true,
+				Warnings:              []string{"pcie distance unknown"},
+				NetworkInterfaceCount: 3,
+				PCIeDeviceCount:       8,
+				NUMANodeCount:         2,
+			},
+		},
+		{
+			ID:          "node_2",
+			Online:      true,
+			Schedulable: true,
+			Topology: PoolResourceTopology{
+				Status:            "partial",
+				HighSpeedNICCount: 1,
+				RDMACapable:       false,
+				Warnings:          []string{"missing lspci"},
+			},
+		},
+		{
+			ID:          "node_3",
+			Online:      false,
+			Schedulable: false,
+			Topology: PoolResourceTopology{
+				Status:            "ok",
+				HighSpeedNICCount: 4,
+				RDMACapable:       true,
+			},
+		},
+	})
+
+	if model.TopologyReadyNodeCount != 1 || model.HighSpeedNICCount != 3 || model.RDMACapableNodeCount != 1 {
+		t.Fatalf("topology readiness missing: %+v", model)
+	}
+	if model.NetworkInterfaceCount != 3 || model.PCIeDeviceCount != 8 || model.NUMANodeCount != 2 {
+		t.Fatalf("topology inventory totals missing: %+v", model)
+	}
+	if len(model.TopologyWarnings) != 2 {
+		t.Fatalf("topology warnings missing: %+v", model.TopologyWarnings)
+	}
+}
