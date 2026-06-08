@@ -43,6 +43,23 @@ func TestParseWindowsResourceMetrics(t *testing.T) {
 	}
 }
 
+func TestPayloadIncludesNetworkCounters(t *testing.T) {
+	payload := Payload("node_1")
+	if _, ok := payload["network"]; !ok {
+		t.Fatalf("expected network metrics in payload: %+v", payload)
+	}
+}
+
+func TestSummarizeNetworkCountersSkipsLoopback(t *testing.T) {
+	got := SummarizeNetworkCounters([]NetworkInterfaceSample{
+		{Name: "lo", Status: "up", RxBytes: 100, TxBytes: 200},
+		{Name: "ens3", Status: "up", RxBytes: 1000, TxBytes: 2000},
+	})
+	if got.RxBytes != 1000 || got.TxBytes != 2000 || got.PrimaryInterface != "ens3" {
+		t.Fatalf("unexpected network summary: %+v", got)
+	}
+}
+
 func TestParseAscendNPUInfo(t *testing.T) {
 	raw := `
 | NPU     Name        Health   Power(W) Temp(C) HBM-Usage(MB) AICore(%) |

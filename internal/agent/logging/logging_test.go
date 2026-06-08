@@ -54,6 +54,11 @@ func TestOperationalLoggerSummarizesReportsAndRedactsSecrets(t *testing.T) {
 			"cpu":    map[string]any{"usage_percent": 42.5},
 			"memory": map[string]any{"total_bytes": int64(1000), "used_bytes": int64(610)},
 			"disk":   map[string]any{"total_bytes": int64(2000), "used_bytes": int64(880)},
+			"network": map[string]any{
+				"rx_bytes":          int64(1234),
+				"tx_bytes":          int64(5678),
+				"primary_interface": "ens3",
+			},
 		},
 		[]map[string]any{{"type": "nvidia_gpu", "model": "RTX 4090", "utilization_percent": 68}},
 		[]map[string]any{{"key": "runtime.docker", "status": "passing"}, {"key": "scheduler.k3s_agent", "status": "passing"}},
@@ -63,7 +68,7 @@ func TestOperationalLoggerSummarizesReportsAndRedactsSecrets(t *testing.T) {
 	text := buf.String()
 	for _, expected := range []string{
 		"heartbeat report succeeded node_id=node_1 ip=192.168.31.28 hostname=host-a",
-		"resource report succeeded node_id=node_1 cpu=42.5 memory=61.0 disk=44.0 accelerators=1 accelerator_types=nvidia_gpu",
+		"resource report succeeded node_id=node_1 cpu=42.5 memory=61.0 disk=44.0 network_rx=1234 network_tx=5678 network_primary=ens3 accelerators=1 accelerator_types=nvidia_gpu",
 		"diagnostic status changed node_id=node_1 key=runtime.docker status=passing",
 		"diagnostic status changed node_id=node_1 key=scheduler.k3s_agent status=passing",
 		"heartbeat report failed node_id=node_1 error=<redacted> refused",

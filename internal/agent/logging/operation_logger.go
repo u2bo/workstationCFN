@@ -69,11 +69,14 @@ func (l *OperationLogger) ResourcesSucceeded(config agentconfig.Config, metrics 
 		return
 	}
 	if l.shouldLogSuccess("resource") {
-		l.print("resource report succeeded node_id=%s cpu=%s memory=%s disk=%s accelerators=%d accelerator_types=%s",
+		l.print("resource report succeeded node_id=%s cpu=%s memory=%s disk=%s network_rx=%s network_tx=%s network_primary=%s accelerators=%d accelerator_types=%s",
 			config.NodeID,
 			formatMetricValue(nestedValue(metrics, "cpu", "usage_percent")),
 			formatUsagePercent(nestedValue(metrics, "memory", "used_bytes"), nestedValue(metrics, "memory", "total_bytes")),
 			formatUsagePercent(nestedValue(metrics, "disk", "used_bytes"), nestedValue(metrics, "disk", "total_bytes")),
+			formatIntegerMetricValue(nestedValue(metrics, "network", "rx_bytes")),
+			formatIntegerMetricValue(nestedValue(metrics, "network", "tx_bytes")),
+			formatStringMetricValue(nestedValue(metrics, "network", "primary_interface")),
 			len(accelerators),
 			acceleratorTypes(accelerators),
 		)
@@ -147,6 +150,22 @@ func formatMetricValue(value any) string {
 		return "unknown"
 	}
 	return fmt.Sprintf("%.1f", number)
+}
+
+func formatIntegerMetricValue(value any) string {
+	number, ok := floatFromAny(value)
+	if !ok {
+		return "unknown"
+	}
+	return fmt.Sprintf("%.0f", number)
+}
+
+func formatStringMetricValue(value any) string {
+	text := stringFromAny(value)
+	if text == "" {
+		return "unknown"
+	}
+	return text
 }
 
 func formatUsagePercent(used, total any) string {

@@ -22,6 +22,7 @@ func Payload(nodeID string) map[string]any {
 		"cpu":          map[string]any{"usage_percent": cpuUsage()},
 		"memory":       map[string]any{"total_bytes": memTotal, "used_bytes": memUsed},
 		"disk":         map[string]any{"total_bytes": diskTotal, "used_bytes": diskUsed},
+		"network":      NetworkCounters(),
 	}
 }
 
