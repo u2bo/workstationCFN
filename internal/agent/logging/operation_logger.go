@@ -95,6 +95,20 @@ func (l *OperationLogger) ResourcesSucceeded(config agentconfig.Config, metrics 
 	}
 }
 
+func (l *OperationLogger) TopologySucceeded(config agentconfig.Config, status string, numaNodes, pcieDevices, nics, links int) {
+	if l == nil || !l.shouldLogSuccess("topology") {
+		return
+	}
+	l.print("hardware topology report succeeded node_id=%s status=%s numa_nodes=%d pcie_devices=%d nics=%d links=%d",
+		config.NodeID,
+		formatStringMetricValue(status),
+		numaNodes,
+		pcieDevices,
+		nics,
+		links,
+	)
+}
+
 func (l *OperationLogger) OperationFailed(operation string, config agentconfig.Config, err error) {
 	if l == nil || err == nil {
 		return

@@ -28,6 +28,7 @@ type RegisterResponse struct {
 	AgentToken               string `json:"agent_token"`
 	HeartbeatIntervalSeconds int64  `json:"heartbeat_interval_seconds"`
 	MetricsIntervalSeconds   int64  `json:"metrics_interval_seconds"`
+	TopologyIntervalSeconds  int64  `json:"topology_interval_seconds"`
 }
 
 type envelope struct {

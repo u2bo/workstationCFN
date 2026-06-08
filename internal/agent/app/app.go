@@ -79,6 +79,9 @@ func (c *Client) Run(ctx context.Context, once bool, logger *log.Logger) error {
 	if err := c.reportWithLog(config, ops); err != nil {
 		return err
 	}
+	if err := c.reportHardwareTopologyWithLog(config, ops); err != nil {
+		return err
+	}
 	logger.Printf("agent report succeeded node_id=%s", config.NodeID)
 	if once {
 		logger.Print("agent once run complete")
@@ -86,8 +89,10 @@ func (c *Client) Run(ctx context.Context, once bool, logger *log.Logger) error {
 	}
 	heartbeatTicker := time.NewTicker(heartbeatInterval(config))
 	metricsTicker := time.NewTicker(metricsInterval(config))
+	topologyTicker := time.NewTicker(topologyInterval(config))
 	defer heartbeatTicker.Stop()
 	defer metricsTicker.Stop()
+	defer topologyTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -97,6 +102,8 @@ func (c *Client) Run(ctx context.Context, once bool, logger *log.Logger) error {
 			_ = c.reportHeartbeatWithLog(config, ops)
 		case <-metricsTicker.C:
 			_ = c.reportResourcesWithLog(config, ops)
+		case <-topologyTicker.C:
+			_ = c.reportHardwareTopologyWithLog(config, ops)
 		}
 	}
 }
@@ -125,6 +132,7 @@ func (c *Client) register() (agentconfig.Config, error) {
 		NodeType:                 c.nodeType,
 		HeartbeatIntervalSeconds: res.HeartbeatIntervalSeconds,
 		MetricsIntervalSeconds:   res.MetricsIntervalSeconds,
+		TopologyIntervalSeconds:  res.TopologyIntervalSeconds,
 	}, nil
 }
 
@@ -209,6 +217,21 @@ func (c *Client) reportResourcesWithLog(config agentconfig.Config, ops *agentlog
 	return nil
 }
 
+func (c *Client) reportHardwareTopologyWithLog(config agentconfig.Config, ops *agentlogging.OperationLogger) error {
+	auth := "Bearer " + config.AgentToken
+	snapshot := agentcollector.HardwareTopology(config.NodeID, Version)
+	if err := c.control.Post("/api/agent/v1/hardware-topology", snapshot, auth, nil); err != nil {
+		if ops != nil {
+			ops.OperationFailed("hardware topology", config, err)
+		}
+		return err
+	}
+	if ops != nil {
+		ops.TopologySucceeded(config, snapshot.Status, len(snapshot.NUMANodes), len(snapshot.PCIeDevices), len(snapshot.NetworkInterfaces), len(snapshot.DeviceLinks))
+	}
+	return nil
+}
+
 func heartbeatInterval(config agentconfig.Config) time.Duration {
 	if config.HeartbeatIntervalSeconds <= 0 {
 		return 15 * time.Second
@@ -221,4 +244,11 @@ func metricsInterval(config agentconfig.Config) time.Duration {
 		return 30 * time.Second
 	}
 	return time.Duration(config.MetricsIntervalSeconds) * time.Second
+}
+
+func topologyInterval(config agentconfig.Config) time.Duration {
+	if config.TopologyIntervalSeconds <= 0 {
+		return 10 * time.Minute
+	}
+	return time.Duration(config.TopologyIntervalSeconds) * time.Second
 }

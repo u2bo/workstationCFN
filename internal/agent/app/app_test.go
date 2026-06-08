@@ -48,6 +48,57 @@ func TestReportIntervalsDefaultToDualFrequencyCadence(t *testing.T) {
 	}
 }
 
+func TestDefaultTopologyIntervalIsTenMinutes(t *testing.T) {
+	if got := topologyInterval(agentconfig.Config{}); got != 10*time.Minute {
+		t.Fatalf("expected default topology interval to be 10m, got %s", got)
+	}
+	if got := topologyInterval(agentconfig.Config{TopologyIntervalSeconds: 60}); got != time.Minute {
+		t.Fatalf("expected configured topology interval to be 1m, got %s", got)
+	}
+}
+
+func TestOnceRunReportsHardwareTopology(t *testing.T) {
+	paths := []string{}
+	authorization := map[string]string{}
+	var topology map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		authorization[r.URL.Path] = r.Header.Get("authorization")
+		if r.URL.Path == "/api/agent/v1/hardware-topology" {
+			readJSON(t, r, &topology)
+		}
+		writeJSON(t, w, map[string]any{"data": map[string]bool{"ok": true}})
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent.json")
+	if err := agentconfig.Write(configPath, agentconfig.Config{
+		Server:     server.URL,
+		NodeID:     "node_1",
+		AgentToken: "agent_1",
+		NodeType:   "cpu",
+	}); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	client := NewClient("", "", "cpu", configPath)
+	if err := client.Run(t.Context(), true, nil); err != nil {
+		t.Fatalf("once run: %v", err)
+	}
+	if !containsPath(paths, "/api/agent/v1/hardware-topology") {
+		t.Fatalf("expected hardware topology upload, paths=%+v", paths)
+	}
+	if authorization["/api/agent/v1/hardware-topology"] != "Bearer agent_1" {
+		t.Fatalf("unexpected topology auth header: %q", authorization["/api/agent/v1/hardware-topology"])
+	}
+	if topology["node_id"] != "node_1" || strings.TrimSpace(topology["status"].(string)) == "" {
+		t.Fatalf("unexpected topology payload: %+v", topology)
+	}
+	if indexOfPath(paths, "/api/agent/v1/hardware-topology") < indexOfPath(paths, "/api/agent/v1/accelerators") {
+		t.Fatalf("expected topology to be reported after accelerators, paths=%+v", paths)
+	}
+}
+
 func TestAgentRunUsesServerFromExistingConfig(t *testing.T) {
 	seen := map[string]bool{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,4 +143,17 @@ func writeJSON(t *testing.T, w http.ResponseWriter, payload any) {
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		t.Fatalf("write response: %v", err)
 	}
+}
+
+func containsPath(paths []string, target string) bool {
+	return indexOfPath(paths, target) >= 0
+}
+
+func indexOfPath(paths []string, target string) int {
+	for index, path := range paths {
+		if path == target {
+			return index
+		}
+	}
+	return -1
 }

@@ -63,12 +63,14 @@ func TestOperationalLoggerSummarizesReportsAndRedactsSecrets(t *testing.T) {
 		[]map[string]any{{"type": "nvidia_gpu", "model": "RTX 4090", "utilization_percent": 68}},
 		[]map[string]any{{"key": "runtime.docker", "status": "passing"}, {"key": "scheduler.k3s_agent", "status": "passing"}},
 	)
+	ops.TopologySucceeded(config, "partial", 2, 12, 4, 3)
 	ops.OperationFailed("heartbeat", config, errors.New("agent_secret_123 refused"))
 
 	text := buf.String()
 	for _, expected := range []string{
 		"heartbeat report succeeded node_id=node_1 ip=192.168.31.28 hostname=host-a",
 		"resource report succeeded node_id=node_1 cpu=42.5 memory=61.0 disk=44.0 network_rx=1234 network_tx=5678 network_primary=ens3 accelerators=1 accelerator_types=nvidia_gpu",
+		"hardware topology report succeeded node_id=node_1 status=partial numa_nodes=2 pcie_devices=12 nics=4 links=3",
 		"diagnostic status changed node_id=node_1 key=runtime.docker status=passing",
 		"diagnostic status changed node_id=node_1 key=scheduler.k3s_agent status=passing",
 		"heartbeat report failed node_id=node_1 error=<redacted> refused",
