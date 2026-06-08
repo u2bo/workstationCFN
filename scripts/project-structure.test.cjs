@@ -37,6 +37,19 @@ test("database migrations and sqlc queries live in final Go-oriented paths", () 
   assert.doesNotMatch(appMigrations, /backend[\\/]/);
 });
 
+test("resource collection phase 2 migration declares hardware topology schema", () => {
+  const migrationPath = path.join(root, "migrations", "0019_resource_collection_phase2.sql");
+  assert.equal(fs.existsSync(migrationPath), true, "resource collection phase 2 migration should exist");
+
+  const migration = read("migrations/0019_resource_collection_phase2.sql");
+  assert.match(migration, /node_hardware_topology_snapshots/);
+  assert.match(migration, /node_network_interfaces/);
+  assert.match(migration, /node_device_links/);
+  assert.match(migration, /fan_speed_percent/);
+  assert.match(migration, /power_limit_watts/);
+  assert.match(migration, /pci_bus_id/);
+});
+
 test("release packaging copies final frontend build and root migrations", () => {
   const source = read("scripts/package-release.ps1");
   assert.match(source, /frontend\\build|frontend\/build/);
