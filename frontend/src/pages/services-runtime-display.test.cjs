@@ -42,3 +42,11 @@ test("service deployment supports compute pool scheduling", () => {
   assert.match(detail, /scheduling_mode/);
   assert.match(detail, /pool_name|pool_id/);
 });
+
+test("service deployment blocks pools rejected by admission", () => {
+  const deploy = read("src/pages/DeployPage.tsx");
+
+  assert.match(deploy, /admission_status/);
+  assert.match(deploy, /reason_code/);
+  assert.match(deploy, /disabled:\s*!pool\.admission_status\?\.allowed/);
+});

@@ -717,6 +717,7 @@ export interface ComputeTaskValidation {
   reason?: string;
   selected_node?: Record<string, unknown>;
   pool?: ComputePool;
+  pool_admission?: ComputePoolAdmissionStatus;
   candidates: Array<Record<string, unknown>>;
   checks: Array<Record<string, unknown>>;
 }
@@ -925,12 +926,14 @@ export interface JoinRecord {
 
 export interface DeployValidation {
   valid: boolean;
+  reason?: string;
   checks: Array<{ key: string; status: string; message: string }>;
   blocking_errors?: unknown[];
   warnings?: unknown[];
   selected_node?: Record<string, unknown>;
   candidates?: Array<Record<string, unknown>>;
   pool?: ComputePool;
+  pool_admission?: ComputePoolAdmissionStatus;
   scheduling_mode?: SchedulingMode | string;
 }
 

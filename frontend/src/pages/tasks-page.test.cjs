@@ -190,6 +190,14 @@ test("compute task create and detail expose scheduling mode and compute pool", (
   assert.match(detail, /scheduleResult\?\.pool/);
 });
 
+test("compute task create blocks pools rejected by admission", () => {
+  const create = read("src/pages/TaskCreatePage.tsx");
+
+  assert.match(create, /admission_status/);
+  assert.match(create, /reason_code/);
+  assert.match(create, /disabled:\s*!pool\.admission_status\?\.allowed/);
+});
+
 test("compute task detail exposes quota scheduling explanation", () => {
   const detail = read("src/pages/TaskDetailPage.tsx");
   const list = read("src/pages/TasksPage.tsx");

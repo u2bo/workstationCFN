@@ -7,6 +7,7 @@ import { ConsoleTable } from "../components/ConsoleTable";
 import { buildNodeSelectOptions, renderNodeSelectDropdownOption } from "../components/NodeSelectOption";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
+import { poolDisabledReason, poolOptionLabel } from "../utils/compute-pool-display";
 import type { DeployPayload, ServiceTemplate, ServiceTemplateParameter } from "../types";
 
 type DeployFormValues = Record<string, unknown> & { node_id?: string; pool_id?: string; scheduling_mode?: "node" | "pool" };
@@ -47,16 +48,25 @@ export function DeployPage({ navigate }: { navigate: (next: string) => void }) {
   const nodeOptions = useMemo(() => buildNodeSelectOptions(nodes), [nodes]);
   const firstDeployableNodeID = nodeOptions.find((option) => !option.disabled)?.value;
   const poolOptions = useMemo(
-    () => (poolsQuery.data?.items || []).map((pool) => ({
-      label: `${pool.name} · ${pool.pool_type} · ${pool.status}`,
-      value: pool.id,
-      disabled: pool.status !== "active"
-    })),
+    () => (poolsQuery.data?.items || []).map((pool) => {
+      const reason = poolDisabledReason(pool);
+      return {
+        label: `${poolOptionLabel(pool)}${reason ? ` · ${pool.admission_status?.reason_code || reason}` : ""}`,
+        value: pool.id,
+        disabled: !pool.admission_status?.allowed,
+        title: reason
+      };
+    }),
     [poolsQuery.data?.items]
   );
   const services = servicesQuery.data || [];
   const selectedTemplate = useMemo(() => templates.find((item) => item.id === selectedTemplateID) || templates[0], [selectedTemplateID, templates]);
   const schedulingMode = Form.useWatch("scheduling_mode", form) || "node";
+  const selectedPoolID = Form.useWatch("pool_id", form);
+  const selectedPool = useMemo(
+    () => poolsQuery.data?.items.find((pool) => pool.id === selectedPoolID),
+    [poolsQuery.data?.items, selectedPoolID]
+  );
 
   useEffect(() => {
     if (!selectedTemplateID && templates[0]) setSelectedTemplateID(templates[0].id);
@@ -200,6 +210,9 @@ export function DeployPage({ navigate }: { navigate: (next: string) => void }) {
                   />
                 </Form.Item>
               ) : null}
+              {schedulingMode === "pool" && selectedPool && poolDisabledReason(selectedPool) ? (
+                <Typography.Text type="warning">{poolDisabledReason(selectedPool)}</Typography.Text>
+              ) : null}
               {(selectedTemplate.parameters_schema || selectedTemplate.parameters || []).map(renderField)}
             </Form>
           ) : (
@@ -210,6 +223,9 @@ export function DeployPage({ navigate }: { navigate: (next: string) => void }) {
       <Card className="surface-card" title="部署前检查" style={{ marginTop: 18 }}>
         {validation ? (
           <Space direction="vertical" size={16} style={{ width: "100%" }}>
+            {validation.pool_admission && !validation.pool_admission.allowed ? (
+              <Alert type="warning" showIcon message={validation.pool_admission.message || validation.pool_admission.reason_code} />
+            ) : null}
             <ConsoleTable
               rowKey="key"
               pagination={false}

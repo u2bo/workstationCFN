@@ -7,6 +7,7 @@ import { ConsoleTable } from "../components/ConsoleTable";
 import { buildNodeSelectOptions, renderNodeSelectDropdownOption } from "../components/NodeSelectOption";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
+import { poolDisabledReason, poolOptionLabel } from "../utils/compute-pool-display";
 import { formatBytes, formatCPUMilli } from "../utils/format";
 import type { ComputeTaskPayload, ComputeTaskTemplateParameter } from "../types";
 
@@ -77,6 +78,7 @@ export function TaskCreatePage({ navigate }: { navigate: (next: string) => void 
   const queuesQuery = useQuery({ queryKey: ["compute-queues"], queryFn: apiClient.computeQueues });
   const schedulingMode = Form.useWatch("scheduling_mode", form) || "auto";
   const selectedQueueID = Form.useWatch("queue_id", form);
+  const selectedPoolID = Form.useWatch("pool_id", form);
   const selectedTemplate = useMemo(
     () => templatesQuery.data?.find((template) => template.id === selectedTemplateID),
     [selectedTemplateID, templatesQuery.data]
@@ -84,6 +86,10 @@ export function TaskCreatePage({ navigate }: { navigate: (next: string) => void 
   const selectedQueue = useMemo(
     () => queuesQuery.data?.items.find((queue) => queue.id === selectedQueueID),
     [queuesQuery.data?.items, selectedQueueID]
+  );
+  const selectedPool = useMemo(
+    () => poolsQuery.data?.items.find((pool) => pool.id === selectedPoolID),
+    [poolsQuery.data?.items, selectedPoolID]
   );
   const nodeOptions = useMemo(() => buildNodeSelectOptions(nodesQuery.data || []), [nodesQuery.data]);
 
@@ -205,13 +211,20 @@ export function TaskCreatePage({ navigate }: { navigate: (next: string) => void 
                 <Select
                   loading={poolsQuery.isLoading}
                   placeholder="选择可用算力池"
-                  options={(poolsQuery.data?.items || []).map((pool) => ({
-                    label: `${pool.name} · ${pool.pool_type} · ${pool.status}`,
-                    value: pool.id,
-                    disabled: pool.status !== "active"
-                  }))}
+                  options={(poolsQuery.data?.items || []).map((pool) => {
+                    const reason = poolDisabledReason(pool);
+                    return {
+                      label: `${poolOptionLabel(pool)}${reason ? ` · ${pool.admission_status?.reason_code || reason}` : ""}`,
+                      value: pool.id,
+                      disabled: !pool.admission_status?.allowed,
+                      title: reason
+                    };
+                  })}
                 />
               </Form.Item>
+            ) : null}
+            {schedulingMode === "pool" && selectedPool && poolDisabledReason(selectedPool) ? (
+              <Typography.Text type="warning">{poolDisabledReason(selectedPool)}</Typography.Text>
             ) : null}
             {schedulingMode === "node" ? (
               <Form.Item name="node_id" label="目标节点" rules={[{ required: true, message: "请选择目标节点" }]}>
@@ -270,6 +283,11 @@ export function TaskCreatePage({ navigate }: { navigate: (next: string) => void 
               <StatusTag status={validateComputeTask.data?.feasible ? "passing" : "failing"} />
               <span>{validateComputeTask.data?.reason || "-"}</span>
             </Space>
+            {validateComputeTask.data?.pool_admission && !validateComputeTask.data.pool_admission.allowed ? (
+              <Typography.Text type="danger">
+                {validateComputeTask.data.pool_admission.message || validateComputeTask.data.pool_admission.reason_code}
+              </Typography.Text>
+            ) : null}
             <ConsoleTable<Record<string, unknown>>
               rowKey={(row) => String(row.id || row.name)}
               dataSource={validateComputeTask.data?.candidates || []}
