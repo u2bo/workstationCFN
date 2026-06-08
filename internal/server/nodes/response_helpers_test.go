@@ -16,11 +16,13 @@ func TestNodeMetricMap(t *testing.T) {
 
 	got := NodeMetricMap(metric, true)
 	want := map[string]any{
-		"cpu":        42.5,
-		"mem_total":  int64(1000),
-		"mem_used":   int64(400),
-		"disk_total": int64(2000),
-		"disk_used":  int64(500),
+		"cpu":              42.5,
+		"mem_total":        int64(1000),
+		"mem_used":         int64(400),
+		"disk_total":       int64(2000),
+		"disk_used":        int64(500),
+		"network_rx_bytes": nil,
+		"network_tx_bytes": nil,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("NodeMetricMap() = %#v, want %#v", got, want)

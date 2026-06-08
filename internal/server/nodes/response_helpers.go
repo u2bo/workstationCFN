@@ -5,11 +5,13 @@ func NodeMetricMap(record NodeMetricRecord, ok bool) map[string]any {
 		return map[string]any{}
 	}
 	return map[string]any{
-		"cpu":        float64PtrValue(record.CPUUsagePercent),
-		"mem_total":  int64PtrValue(record.MemoryTotalBytes),
-		"mem_used":   int64PtrValue(record.MemoryUsedBytes),
-		"disk_total": int64PtrValue(record.DiskTotalBytes),
-		"disk_used":  int64PtrValue(record.DiskUsedBytes),
+		"cpu":              float64PtrValue(record.CPUUsagePercent),
+		"mem_total":        int64PtrValue(record.MemoryTotalBytes),
+		"mem_used":         int64PtrValue(record.MemoryUsedBytes),
+		"disk_total":       int64PtrValue(record.DiskTotalBytes),
+		"disk_used":        int64PtrValue(record.DiskUsedBytes),
+		"network_rx_bytes": int64PtrValue(record.NetworkRxBytes),
+		"network_tx_bytes": int64PtrValue(record.NetworkTxBytes),
 	}
 }
 

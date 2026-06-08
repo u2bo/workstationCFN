@@ -98,6 +98,8 @@ func TestRecordAgentMetricsCreatesNodeMetric(t *testing.T) {
 		MemoryUsedBytes:  8000,
 		DiskTotalBytes:   512000,
 		DiskUsedBytes:    128000,
+		NetworkRxBytes:   1234,
+		NetworkTxBytes:   5678,
 		CollectedAtMs:    4000,
 	})
 	if err != nil {
@@ -111,11 +113,13 @@ func TestRecordAgentMetricsCreatesNodeMetric(t *testing.T) {
 		MemoryUsedBytes  int64
 		DiskTotalBytes   int64
 		DiskUsedBytes    int64
+		NetworkRxBytes   int64
+		NetworkTxBytes   int64
 		CollectedAt      int64
 		CreatedAt        int64
 	}
 	if err := sqlDB.QueryRow(`
-SELECT node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at
+SELECT node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes, collected_at, created_at
 FROM node_metrics WHERE id='met_1'`).Scan(
 		&row.NodeID,
 		&row.CPUUsagePercent,
@@ -123,12 +127,14 @@ FROM node_metrics WHERE id='met_1'`).Scan(
 		&row.MemoryUsedBytes,
 		&row.DiskTotalBytes,
 		&row.DiskUsedBytes,
+		&row.NetworkRxBytes,
+		&row.NetworkTxBytes,
 		&row.CollectedAt,
 		&row.CreatedAt,
 	); err != nil {
 		t.Fatalf("query metric: %v", err)
 	}
-	if row.NodeID != "node_1" || row.CPUUsagePercent != 12.5 || row.MemoryTotalBytes != 16000 || row.MemoryUsedBytes != 8000 || row.DiskTotalBytes != 512000 || row.DiskUsedBytes != 128000 || row.CollectedAt != 4000 || row.CreatedAt != 4000 {
+	if row.NodeID != "node_1" || row.CPUUsagePercent != 12.5 || row.MemoryTotalBytes != 16000 || row.MemoryUsedBytes != 8000 || row.DiskTotalBytes != 512000 || row.DiskUsedBytes != 128000 || row.NetworkRxBytes != 1234 || row.NetworkTxBytes != 5678 || row.CollectedAt != 4000 || row.CreatedAt != 4000 {
 		t.Fatalf("unexpected metric: %+v", row)
 	}
 }
@@ -304,6 +310,8 @@ func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
   memory_used_bytes INTEGER,
   disk_total_bytes INTEGER,
   disk_used_bytes INTEGER,
+  network_rx_bytes INTEGER,
+  network_tx_bytes INTEGER,
   collected_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 )`,

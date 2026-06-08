@@ -6,8 +6,8 @@ func TestLatestNodeMetricReturnsMostRecentResourceSnapshot(t *testing.T) {
 	sqlDB := newAgentReportStoreTestDB(t)
 	seedAgentReportNode(t, sqlDB)
 	stmts := []string{
-		`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at) VALUES ('metric_old', 'node_1', 10, 1000, 100, 2000, 200, 1000, 1000)`,
-		`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at) VALUES ('metric_new', 'node_1', 42.5, 8000, 4000, 16000, 12000, 2000, 2000)`,
+		`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes, collected_at, created_at) VALUES ('metric_old', 'node_1', 10, 1000, 100, 2000, 200, 111, 222, 1000, 1000)`,
+		`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes, collected_at, created_at) VALUES ('metric_new', 'node_1', 42.5, 8000, 4000, 16000, 12000, 1234, 5678, 2000, 2000)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := sqlDB.Exec(stmt); err != nil {
@@ -28,6 +28,9 @@ func TestLatestNodeMetricReturnsMostRecentResourceSnapshot(t *testing.T) {
 	}
 	if got.DiskTotalBytes == nil || *got.DiskTotalBytes != 16000 || got.DiskUsedBytes == nil || *got.DiskUsedBytes != 12000 {
 		t.Fatalf("unexpected disk metric: %+v", got)
+	}
+	if got.NetworkRxBytes == nil || *got.NetworkRxBytes != 1234 || got.NetworkTxBytes == nil || *got.NetworkTxBytes != 5678 {
+		t.Fatalf("unexpected network metric: %+v", got)
 	}
 }
 

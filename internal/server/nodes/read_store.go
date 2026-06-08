@@ -37,6 +37,8 @@ type NodeMetricRecord struct {
 	MemoryUsedBytes  *int64
 	DiskTotalBytes   *int64
 	DiskUsedBytes    *int64
+	NetworkRxBytes   *int64
+	NetworkTxBytes   *int64
 	CollectedAt      int64
 }
 
@@ -134,8 +136,8 @@ func UpdateNodeLabels(sqlDB *sql.DB, nodeID string, labelsJSON string, updatedAt
 func LatestNodeMetric(sqlDB *sql.DB, nodeID string) (NodeMetricRecord, bool, error) {
 	var item NodeMetricRecord
 	var cpu sql.NullFloat64
-	var memoryTotal, memoryUsed, diskTotal, diskUsed, collectedAt sql.NullInt64
-	err := sqlDB.QueryRow(`SELECT cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at FROM node_metrics WHERE node_id=? ORDER BY collected_at DESC LIMIT 1`, nodeID).Scan(&cpu, &memoryTotal, &memoryUsed, &diskTotal, &diskUsed, &collectedAt)
+	var memoryTotal, memoryUsed, diskTotal, diskUsed, networkRx, networkTx, collectedAt sql.NullInt64
+	err := sqlDB.QueryRow(`SELECT cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes, collected_at FROM node_metrics WHERE node_id=? ORDER BY collected_at DESC LIMIT 1`, nodeID).Scan(&cpu, &memoryTotal, &memoryUsed, &diskTotal, &diskUsed, &networkRx, &networkTx, &collectedAt)
 	if err == sql.ErrNoRows {
 		return NodeMetricRecord{}, false, nil
 	}
@@ -147,6 +149,8 @@ func LatestNodeMetric(sqlDB *sql.DB, nodeID string) (NodeMetricRecord, bool, err
 	item.MemoryUsedBytes = nullableInt64Ptr(memoryUsed)
 	item.DiskTotalBytes = nullableInt64Ptr(diskTotal)
 	item.DiskUsedBytes = nullableInt64Ptr(diskUsed)
+	item.NetworkRxBytes = nullableInt64Ptr(networkRx)
+	item.NetworkTxBytes = nullableInt64Ptr(networkTx)
 	item.CollectedAt = nullInt(collectedAt)
 	return item, true, nil
 }

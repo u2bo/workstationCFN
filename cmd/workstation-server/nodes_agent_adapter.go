@@ -104,6 +104,7 @@ func (a *app) recordAgentMetrics(ctx context.Context, req servernodes.AgentMetri
 	cpu := mapValue(req["cpu"])
 	memory := mapValue(req["memory"])
 	disk := mapValue(req["disk"])
+	network := mapValue(req["network"])
 	return servernodes.RecordAgentMetrics(a.sqlDB, servernodes.AgentMetricsReport{
 		MetricID:         mustID("met"),
 		NodeID:           nodeID,
@@ -112,6 +113,8 @@ func (a *app) recordAgentMetrics(ctx context.Context, req servernodes.AgentMetri
 		MemoryUsedBytes:  intValue(memory["used_bytes"]),
 		DiskTotalBytes:   intValue(disk["total_bytes"]),
 		DiskUsedBytes:    intValue(disk["used_bytes"]),
+		NetworkRxBytes:   intValue(network["rx_bytes"]),
+		NetworkTxBytes:   intValue(network["tx_bytes"]),
 		CollectedAtMs:    contextNow(ctx),
 	})
 }

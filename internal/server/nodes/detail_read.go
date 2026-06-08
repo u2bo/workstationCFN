@@ -138,6 +138,8 @@ func (r NodeRead) Build(row NodeRecord, includeDetail bool, check SchedulerCheck
 			"memory_usage_percent":      percentAny(metric["mem_used"], metric["mem_total"]),
 			"disk_usage_percent":        percentAny(metric["disk_used"], metric["disk_total"]),
 			"accelerator_usage_percent": accUsage,
+			"network_rx_bytes":          metric["network_rx_bytes"],
+			"network_tx_bytes":          metric["network_tx_bytes"],
 		},
 		DockerStatus:    "unknown",
 		RuntimeInfo:     "unknown",

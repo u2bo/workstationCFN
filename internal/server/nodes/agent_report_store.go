@@ -29,6 +29,8 @@ type AgentMetricsReport struct {
 	MemoryUsedBytes  int64
 	DiskTotalBytes   int64
 	DiskUsedBytes    int64
+	NetworkRxBytes   int64
+	NetworkTxBytes   int64
 	CollectedAtMs    int64
 }
 
@@ -132,7 +134,7 @@ func RecordAgentMetrics(sqlDB *sql.DB, req AgentMetricsReport) error {
 	if req.CollectedAtMs <= 0 {
 		return fmt.Errorf("collected at millis is required")
 	}
-	_, err := sqlDB.Exec(`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := sqlDB.Exec(`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.MetricID,
 		req.NodeID,
 		req.CPUUsagePercent,
@@ -140,6 +142,8 @@ func RecordAgentMetrics(sqlDB *sql.DB, req AgentMetricsReport) error {
 		req.MemoryUsedBytes,
 		req.DiskTotalBytes,
 		req.DiskUsedBytes,
+		req.NetworkRxBytes,
+		req.NetworkTxBytes,
 		req.CollectedAtMs,
 		req.CollectedAtMs,
 	)

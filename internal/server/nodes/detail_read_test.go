@@ -35,11 +35,13 @@ func TestNodeReadBuildAssemblesSummaryAndDetail(t *testing.T) {
 				t.Fatalf("unexpected metric summary node id: %q", nodeID)
 			}
 			return map[string]any{
-				"cpu":        55.5,
-				"mem_total":  int64(1000),
-				"mem_used":   int64(500),
-				"disk_total": int64(2000),
-				"disk_used":  int64(1000),
+				"cpu":              55.5,
+				"mem_total":        int64(1000),
+				"mem_used":         int64(500),
+				"disk_total":       int64(2000),
+				"disk_used":        int64(1000),
+				"network_rx_bytes": int64(1234),
+				"network_tx_bytes": int64(5678),
 			}
 		},
 		Accelerators: func(nodeID string) []map[string]any {
@@ -122,7 +124,7 @@ func TestNodeReadBuildAssemblesSummaryAndDetail(t *testing.T) {
 	if got.AcceleratorSummary["type"] != "nvidia_gpu" || got.AcceleratorSummary["utilization_percent"] != 66.5 {
 		t.Fatalf("unexpected accelerator summary: %+v", got.AcceleratorSummary)
 	}
-	if got.ResourceSummary["cpu_usage_percent"] != 55.5 || got.ResourceSummary["memory_usage_percent"] != 50.0 || got.ResourceSummary["disk_usage_percent"] != 50.0 {
+	if got.ResourceSummary["cpu_usage_percent"] != 55.5 || got.ResourceSummary["memory_usage_percent"] != 50.0 || got.ResourceSummary["disk_usage_percent"] != 50.0 || got.ResourceSummary["network_rx_bytes"] != int64(1234) || got.ResourceSummary["network_tx_bytes"] != int64(5678) {
 		t.Fatalf("unexpected resource summary: %+v", got.ResourceSummary)
 	}
 	if got.DockerStatus != "passing" || got.RuntimeInfo != "runtime ok" {
