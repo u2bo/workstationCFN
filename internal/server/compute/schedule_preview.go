@@ -7,12 +7,13 @@ import (
 )
 
 type SchedulePreview struct {
-	Feasible     bool             `json:"feasible"`
-	Reason       string           `json:"reason,omitempty"`
-	SelectedNode map[string]any   `json:"selected_node,omitempty"`
-	Pool         map[string]any   `json:"pool,omitempty"`
-	Candidates   []map[string]any `json:"candidates"`
-	Checks       []map[string]any `json:"checks"`
+	Feasible      bool                 `json:"feasible"`
+	Reason        string               `json:"reason,omitempty"`
+	SelectedNode  map[string]any       `json:"selected_node,omitempty"`
+	Pool          map[string]any       `json:"pool,omitempty"`
+	PoolAdmission *PoolAdmissionResult `json:"pool_admission,omitempty"`
+	Candidates    []map[string]any     `json:"candidates"`
+	Checks        []map[string]any     `json:"checks"`
 }
 
 type SchedulePreviewRequest struct {
@@ -22,6 +23,7 @@ type SchedulePreviewRequest struct {
 	TemplateEnabled       bool
 	RequiredParamsPresent bool
 	Pool                  map[string]any
+	PoolAdmission         *PoolAdmissionResult
 }
 
 type SchedulePreviewCandidate struct {
@@ -50,9 +52,10 @@ type SchedulePreviewRuntime struct {
 
 func BuildSchedulePreview(req SchedulePreviewRequest, candidates []SchedulePreviewCandidate) SchedulePreview {
 	preview := SchedulePreview{
-		Pool:       req.Pool,
-		Candidates: make([]map[string]any, 0, len(candidates)),
-		Checks:     []map[string]any{},
+		Pool:          req.Pool,
+		PoolAdmission: req.PoolAdmission,
+		Candidates:    make([]map[string]any, 0, len(candidates)),
+		Checks:        []map[string]any{},
 	}
 	for _, candidate := range candidates {
 		item, feasible, _ := buildSchedulePreviewCandidate(req, candidate)
@@ -62,8 +65,18 @@ func BuildSchedulePreview(req SchedulePreviewRequest, candidates []SchedulePrevi
 		}
 	}
 	preview.Feasible = preview.SelectedNode != nil
+	if req.PoolAdmission != nil && !req.PoolAdmission.Allowed {
+		preview.Feasible = false
+		preview.SelectedNode = nil
+		preview.Reason = poolAdmissionReason(*req.PoolAdmission)
+		preview.Checks = append(preview.Checks, schedulePreviewCheck("pool.admission", false, "compute pool admission passed", req.PoolAdmission.Message))
+		return preview
+	}
 	if preview.Feasible {
 		preview.Reason = "matched selected node"
+		if req.PoolAdmission != nil {
+			preview.Checks = append(preview.Checks, schedulePreviewCheck("pool.admission", true, "compute pool admission passed", req.PoolAdmission.Message))
+		}
 		preview.Checks = append(preview.Checks,
 			schedulePreviewCheck("template.enabled", req.TemplateEnabled, "template is enabled", "template disabled"),
 			schedulePreviewCheck("node.available", true, "node can run the task", "node unavailable"),
@@ -82,6 +95,9 @@ func BuildSchedulePreview(req SchedulePreviewRequest, candidates []SchedulePrevi
 }
 
 func EvaluateSchedulePreviewCandidate(req SchedulePreviewRequest, candidate SchedulePreviewCandidate) (bool, string) {
+	if req.SchedulingMode == "pool" && req.PoolAdmission != nil && !req.PoolAdmission.Allowed {
+		return false, poolAdmissionReason(*req.PoolAdmission)
+	}
 	if req.SchedulingMode == "pool" && !candidate.InTargetPool {
 		return false, "not in target compute pool"
 	}
@@ -104,6 +120,16 @@ func EvaluateSchedulePreviewCandidate(req SchedulePreviewRequest, candidate Sche
 		return false, "required accelerator not found"
 	}
 	return true, "available"
+}
+
+func poolAdmissionReason(result PoolAdmissionResult) string {
+	if strings.TrimSpace(result.ReasonCode) != "" {
+		return result.ReasonCode
+	}
+	if strings.TrimSpace(result.Message) != "" {
+		return result.Message
+	}
+	return "compute pool admission failed"
 }
 
 func buildSchedulePreviewCandidate(req SchedulePreviewRequest, candidate SchedulePreviewCandidate) (map[string]any, bool, string) {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
 
 type SchedulePreviewPlannerInput struct {
@@ -26,6 +27,7 @@ type SchedulePreviewPlannerConfig struct {
 	NodeHasAccelerator      func(context.Context, string, string) (bool, error)
 	ReservationAvailability func(context.Context, string, ResourceRequest) (bool, map[string]any, error)
 	RequestedNodeExists     func(context.Context, string) (bool, error)
+	PoolAdmission           func(context.Context, string, string) (PoolAdmissionResult, error)
 }
 
 type SchedulePreviewPlanner struct {
@@ -76,6 +78,28 @@ func NewSchedulePreviewPlanner(config SchedulePreviewPlannerConfig) SchedulePrev
 			return pool.ID, pool.Name, nil
 		}
 	}
+	if planner.config.PoolAdmission == nil && planner.config.DB != nil {
+		planner.config.PoolAdmission = func(_ context.Context, poolID, taskType string) (PoolAdmissionResult, error) {
+			pool, err := GetComputePool(planner.config.DB, poolID)
+			if err != nil {
+				return PoolAdmissionResult{}, err
+			}
+			defaultQueueExists := true
+			if strings.TrimSpace(pool.DefaultQueueID) != "" {
+				queue, err := GetComputeQueue(planner.config.DB, pool.DefaultQueueID)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return PoolAdmissionResult{}, err
+				}
+				defaultQueueExists = err == nil && queue.Status == "active"
+			}
+			return EvaluatePoolAdmission(PoolAdmissionInput{
+				Pool:               PoolAdmissionPoolFromRecord(pool),
+				TaskType:           taskType,
+				DefaultQueueExists: defaultQueueExists,
+				Now:                time.Now(),
+			}), nil
+		}
+	}
 	return planner
 }
 
@@ -105,6 +129,13 @@ func (p SchedulePreviewPlanner) Preview(ctx context.Context, input SchedulePrevi
 			return SchedulePreview{}, err
 		}
 		previewReq.Pool = pool
+		if p.config.PoolAdmission != nil {
+			admission, err := p.config.PoolAdmission(ctx, input.PoolID, input.Template.Type)
+			if err != nil {
+				return SchedulePreview{}, err
+			}
+			previewReq.PoolAdmission = &admission
+		}
 		for _, nodeID := range nodeIDs {
 			targetPoolNodes[nodeID] = struct{}{}
 		}

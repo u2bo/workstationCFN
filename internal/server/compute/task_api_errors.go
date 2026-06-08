@@ -49,7 +49,9 @@ func TaskSubmissionAPIError(err error) error {
 		status = http.StatusInternalServerError
 	case "QUEUE_NOT_FOUND", "NOT_FOUND":
 		status = http.StatusNotFound
-	case "QUEUE_POOL_CONFLICT", "POOL_NOT_ACTIVE", "NO_FEASIBLE_NODE", "TASK_NOT_QUEUED":
+	case "QUEUE_POOL_CONFLICT", "POOL_NOT_ACTIVE", "NO_FEASIBLE_NODE", "TASK_NOT_QUEUED",
+		PoolAdmissionDisabled, PoolAdmissionNotSchedulable, PoolAdmissionInMaintenance,
+		PoolAdmissionTaskTypeNotAllowed, PoolAdmissionDefaultQueueUnavailable:
 		status = http.StatusConflict
 	}
 	code := validationErr.Code

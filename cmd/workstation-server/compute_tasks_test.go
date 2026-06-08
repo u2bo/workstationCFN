@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"context"
@@ -1026,6 +1026,54 @@ func TestComputeTaskPreviewExposesNodeStateAndRejectsControlPlane(t *testing.T) 
 	}
 }
 
+func TestComputeTaskPoolAdmissionBlocksValidationAndCreate(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workstation.db")
+	app, err := newApp(appConfig{DBPath: dbPath, PublicDir: filepath.Join("..", "..", "frontend"), DryRun: true})
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+	handler := controlPlaneHandler(app)
+	adminToken := bootstrapAdmin(t, handler)
+	registered := registerNodeWithIdentity(t, handler, adminToken, map[string]any{
+		"hostname":  "pool-blocked-worker",
+		"node_type": "cpu",
+	})
+
+	var pool map[string]any
+	postJSON(t, handler, "/api/v1/compute-pools", adminToken, map[string]any{
+		"name":        "关闭调度池",
+		"pool_type":   "cpu",
+		"status":      "active",
+		"schedulable": false,
+	}, http.StatusCreated, &pool)
+	poolID := pool["id"].(string)
+	res := request(t, handler, "/api/v1/compute-pools/"+poolID+"/nodes/"+registered.NodeID, http.MethodPost, adminToken, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("expected node added to pool, got %d body=%s", res.Code, res.Body.String())
+	}
+
+	payload := map[string]any{
+		"template_id":     "ctpl_embedding_batch",
+		"scheduling_mode": "pool",
+		"pool_id":         poolID,
+		"parameters": map[string]any{
+			"model_name": "BAAI/bge-m3", "input_source": "/data/input/docs.jsonl", "output_dir": "/data/output/embeddings",
+		},
+		"resource_request": map[string]any{"device_type": "cpu", "gpu_count": 0, "npu_count": 0},
+	}
+	var preview map[string]any
+	postJSON(t, handler, "/api/v1/compute-tasks/validate", adminToken, payload, http.StatusOK, &preview)
+	if preview["feasible"] == true || !contains(mustJSON(preview["pool_admission"]), "POOL_NOT_SCHEDULABLE") {
+		t.Fatalf("expected pool admission to block validation, got %+v", preview)
+	}
+
+	res = request(t, handler, "/api/v1/compute-tasks", http.MethodPost, adminToken, mustJSONBytes(payload))
+	if res.Code != http.StatusConflict || !contains(res.Body.String(), "POOL_NOT_SCHEDULABLE") {
+		t.Fatalf("expected pool admission to block create, got %d body=%s", res.Code, res.Body.String())
+	}
+}
+
 func TestComputeTaskRetryAndPermissions(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workstation.db")
 	app, err := newApp(appConfig{DBPath: dbPath, PublicDir: filepath.Join("..", "..", "frontend"), DryRun: true})
@@ -1252,4 +1300,3 @@ func writeFakeComputeKubectl(t *testing.T, binDir, logPath string) {
 		t.Fatalf("write fake compute kubectl: %v", err)
 	}
 }
-

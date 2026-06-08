@@ -75,6 +75,9 @@ func (s TaskSubmission) CreateTask(ctx context.Context, req TaskRequest, actorID
 		return nil, err
 	}
 	if !preview.Feasible {
+		if preview.PoolAdmission != nil && !preview.PoolAdmission.Allowed {
+			return nil, RequestValidationError{Code: preview.PoolAdmission.ReasonCode, Message: preview.PoolAdmission.Message}
+		}
 		return nil, RequestValidationError{Code: "NO_FEASIBLE_NODE", Message: preview.Reason}
 	}
 	nodeID := stringValue(preview.SelectedNode["id"])

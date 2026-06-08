@@ -125,6 +125,47 @@ func TestSchedulePreviewPlannerMarksRequestedNodeMissing(t *testing.T) {
 	}
 }
 
+func TestSchedulePreviewPlannerAppliesPoolAdmission(t *testing.T) {
+	admission := PoolAdmissionResult{Allowed: false, ReasonCode: PoolAdmissionNotSchedulable, Message: "算力池已关闭调度"}
+	planner := NewSchedulePreviewPlanner(SchedulePreviewPlannerConfig{
+		LoadNodeRows: func(context.Context) ([]ComputePoolNodeRecord, error) {
+			return []ComputePoolNodeRecord{{ID: "node_1", Name: "worker-1", NodeType: "gpu"}}, nil
+		},
+		BuildCandidate: func(_ context.Context, row ComputePoolNodeRecord) (SchedulePreviewCandidate, error) {
+			return SchedulePreviewCandidate{
+				ID:              row.ID,
+				Name:            row.Name,
+				NodeType:        row.NodeType,
+				NodeRole:        "worker",
+				Status:          "online",
+				SchedulingState: "active",
+				K8sReady:        true,
+				SchedulerStatus: map[string]any{"status": "ready"},
+				SchedulerReady:  true,
+			}, nil
+		},
+		ResolvePool: func(context.Context, string) (map[string]any, []string, error) {
+			return map[string]any{"id": "pool_1", "name": "Pool 1"}, []string{"node_1"}, nil
+		},
+		PoolAdmission: func(context.Context, string, string) (PoolAdmissionResult, error) {
+			return admission, nil
+		},
+	})
+
+	preview, err := planner.Preview(context.Background(), SchedulePreviewPlannerInput{
+		SchedulingMode: "pool",
+		PoolID:         "pool_1",
+		Template:       ComputeTaskTemplateRecord{ID: "tmpl_1", Type: "llm_batch", Enabled: true},
+		Parameters:     map[string]any{},
+	})
+	if err != nil {
+		t.Fatalf("planner preview: %v", err)
+	}
+	if preview.Feasible || preview.PoolAdmission == nil || preview.PoolAdmission.ReasonCode != PoolAdmissionNotSchedulable {
+		t.Fatalf("expected pool admission to block planner preview, got %+v", preview)
+	}
+}
+
 func TestBuildSchedulePreviewSelectsFirstFeasibleCandidateAndBuildsChecks(t *testing.T) {
 	preview := BuildSchedulePreview(SchedulePreviewRequest{
 		TemplateEnabled:       true,
@@ -262,6 +303,38 @@ func TestBuildSchedulePreviewPoolAndControlPlaneReasonsFollowPriority(t *testing
 	candidate := preview.Candidates[0]
 	if candidate["reason"] != "not in target compute pool" {
 		t.Fatalf("expected pool membership reason to win first, got %+v", candidate)
+	}
+}
+
+func TestBuildSchedulePreviewBlocksWhenPoolAdmissionFails(t *testing.T) {
+	admission := PoolAdmissionResult{Allowed: false, ReasonCode: PoolAdmissionNotSchedulable, Message: "算力池已关闭调度"}
+	preview := BuildSchedulePreview(SchedulePreviewRequest{
+		SchedulingMode:        "pool",
+		TemplateEnabled:       true,
+		RequiredParamsPresent: true,
+		PoolAdmission:         &admission,
+	}, []SchedulePreviewCandidate{
+		{
+			ID:              "node_1",
+			Name:            "worker-1",
+			NodeType:        "gpu",
+			NodeRole:        "worker",
+			Status:          "online",
+			SchedulingState: "active",
+			K8sReady:        true,
+			SchedulerStatus: map[string]any{"status": "ready"},
+			InTargetPool:    true,
+			SchedulerReady:  true,
+		},
+	})
+	if preview.Feasible || preview.Reason != PoolAdmissionNotSchedulable {
+		t.Fatalf("expected pool admission to block preview, got %+v", preview)
+	}
+	if preview.PoolAdmission == nil || preview.PoolAdmission.ReasonCode != PoolAdmissionNotSchedulable {
+		t.Fatalf("expected pool admission details, got %+v", preview)
+	}
+	if len(preview.Checks) == 0 || preview.Checks[0]["key"] != "pool.admission" || preview.Checks[0]["status"] != "failing" {
+		t.Fatalf("expected pool admission failing check, got %+v", preview.Checks)
 	}
 }
 

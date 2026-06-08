@@ -240,6 +240,32 @@ func TestTaskSubmissionCreateTaskRejectsNoFeasibleNode(t *testing.T) {
 	}
 }
 
+func TestTaskSubmissionCreateTaskRejectsPoolAdmissionFailure(t *testing.T) {
+	sqlDB := newComputeTaskMutationTestDB(t)
+	admission := PoolAdmissionResult{Allowed: false, ReasonCode: PoolAdmissionNotSchedulable, Message: "算力池已关闭调度"}
+	submission := TaskSubmission{
+		DB: sqlDB,
+		NormalizeRequest: func(context.Context, TaskRequest) (TaskRequest, error) {
+			return TaskRequest{TemplateID: "tmpl", SchedulingMode: "pool", PoolID: "pool_1"}, nil
+		},
+		PrepareRequest: func(context.Context, TaskRequest) (ComputeTaskTemplateRecord, map[string]any, map[string]any, error) {
+			return ComputeTaskTemplateRecord{ID: "tmpl", Name: "LLM", Type: "llm_batch"}, map[string]any{}, map[string]any{}, nil
+		},
+		PreviewSchedule: func(context.Context, TaskRequest, ComputeTaskTemplateRecord, map[string]any, map[string]any) (SchedulePreview, error) {
+			return SchedulePreview{Feasible: false, Reason: PoolAdmissionNotSchedulable, PoolAdmission: &admission}, nil
+		},
+	}
+
+	created, err := submission.CreateTask(context.Background(), TaskRequest{TemplateID: "tmpl"}, "usr_admin")
+	if err == nil {
+		t.Fatalf("expected create task to fail, got %+v", created)
+	}
+	var validationErr RequestValidationError
+	if !errors.As(err, &validationErr) || validationErr.Code != PoolAdmissionNotSchedulable {
+		t.Fatalf("expected POOL_NOT_SCHEDULABLE error, got %v", err)
+	}
+}
+
 func TestTaskSubmissionUpdateTaskPriorityUpdatesQueuedTaskAndWritesEvent(t *testing.T) {
 	sqlDB := newComputeTaskMutationTestDB(t)
 	seedTaskMutationTask(t, sqlDB, mutationTaskSeed{
