@@ -9,7 +9,16 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import { useAuthStore } from "../store/auth";
 import { formatBytes, formatComputeReservationSummary, formatCPUMilli, formatTime, labelsToText, parseLabels, valueOrDash } from "../utils/format";
-import type { AgentInstallReport, ComputeTaskReservation, NodeAccelerator, NodeDiagnostic, ServiceInstance, WorkstationNode } from "../types";
+import type {
+  AgentInstallReport,
+  ComputeTaskReservation,
+  NodeAccelerator,
+  NodeDeviceLink,
+  NodeDiagnostic,
+  NodeNetworkInterface,
+  ServiceInstance,
+  WorkstationNode
+} from "../types";
 import { hasPermission, permissionCodes } from "../utils/permissions";
 
 function nodeRoleLabel(role?: string) {
@@ -33,6 +42,52 @@ function percentText(value: unknown) {
 
 function fixedNumber(value: unknown, suffix = "") {
   return typeof value === "number" && Number.isFinite(value) ? `${Number.isInteger(value) ? value : value.toFixed(1)}${suffix}` : "-";
+}
+
+function finiteNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function sumMetric<T>(items: T[], pick: (item: T) => unknown) {
+  let total = 0;
+  let seen = false;
+  items.forEach((item) => {
+    const value = finiteNumber(pick(item));
+    if (value === undefined) return;
+    total += value;
+    seen = true;
+  });
+  return seen ? total : undefined;
+}
+
+function maxMetric<T>(items: T[], pick: (item: T) => unknown) {
+  let max: number | undefined;
+  items.forEach((item) => {
+    const value = finiteNumber(pick(item));
+    if (value === undefined) return;
+    max = max === undefined ? value : Math.max(max, value);
+  });
+  return max;
+}
+
+function supportText(value: unknown) {
+  if (value === true) return "支持";
+  if (value === false) return "不支持";
+  return "-";
+}
+
+function joinedText(value: unknown) {
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "-";
+  return valueOrDash(value);
+}
+
+function compactJSON(value: unknown) {
+  if (value === undefined || value === null || value === "") return "-";
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
 }
 
 function diagnosticRawText(raw: unknown) {
@@ -86,6 +141,14 @@ export function NodeDetailPage({ id, navigate }: { id: string; navigate: (next: 
   const canEditLabels = hasPermission(currentUser, permissionCodes.nodesLabelsUpdate);
   const canIsolate = hasPermission(currentUser, permissionCodes.nodesIsolate);
   const canOperateScheduling = canIsolate && node && !isControlPlaneNode(node);
+  const accelerators = node?.accelerators || [];
+  const networkInterfaces = node?.network_interfaces || [];
+  const deviceLinks = node?.device_links || [];
+  const topologySummary = node?.hardware_topology_summary;
+  const maxTemperature = node?.accelerator_summary?.max_temperature_celsius ?? maxMetric(accelerators, (item) => item.temperature_celsius);
+  const totalPowerWatts = sumMetric(accelerators, (item) => item.power_watts);
+  const maxFanSpeedPercent = maxMetric(accelerators, (item) => item.fan_speed_percent);
+  const totalPowerLimitWatts = sumMetric(accelerators, (item) => item.power_limit_watts);
 
   useEffect(() => {
     form.setFieldsValue({ labels: labelsToText(node?.labels) });
@@ -237,9 +300,55 @@ export function NodeDetailPage({ id, navigate }: { id: string; navigate: (next: 
               <Typography.Text>磁盘</Typography.Text>
               <Progress percent={Math.round(node?.resource_summary?.disk_usage_percent || 0)} />
               <Typography.Text type="secondary">
+                网络接收 {formatBytes(node?.resource_summary?.network_rx_bytes)} | 网络发送 {formatBytes(node?.resource_summary?.network_tx_bytes)}
+              </Typography.Text>
+              <Typography.Text type="secondary">
                 加速器 {node?.accelerator_summary?.count || 0} | 利用率 {percentText(node?.accelerator_summary?.utilization_percent)} | 显存 {formatBytes(node?.accelerator_summary?.memory_used_bytes)} / {formatBytes(node?.accelerator_summary?.memory_total_bytes)}
               </Typography.Text>
             </Space>
+          </Card>
+
+          <Card className="surface-card" title="能耗与温度">
+            <Row gutter={[16, 16]} className="metric-grid-row">
+              <Col xs={24} sm={12}>
+                <Statistic title="最高温度" value={fixedNumber(maxTemperature, "°C")} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="当前功耗" value={fixedNumber(totalPowerWatts, "W")} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="风扇转速" value={percentText(maxFanSpeedPercent)} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="功耗上限" value={fixedNumber(totalPowerLimitWatts, "W")} />
+              </Col>
+            </Row>
+          </Card>
+
+          <Card className="surface-card" title="硬件拓扑">
+            <Row gutter={[16, 16]} className="metric-grid-row">
+              <Col xs={24} sm={12}>
+                <Statistic title="采集状态" value={String(topologySummary?.status || "unknown")} formatter={(value) => <StatusTag status={String(value)} />} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="NUMA 节点" value={valueOrDash(topologySummary?.numa_node_count)} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="PCIe 设备" value={valueOrDash(topologySummary?.pcie_device_count)} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="网卡数量" value={valueOrDash(topologySummary?.network_interface_count)} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="高速网卡" value={valueOrDash(topologySummary?.high_speed_nic_count)} />
+              </Col>
+              <Col xs={24} sm={12}>
+                <Statistic title="RDMA" value={supportText(topologySummary?.rdma_capable)} />
+              </Col>
+            </Row>
+            <Typography.Text type="secondary">
+              最近采集 {formatTime(topologySummary?.last_collected_at)} | {joinedText(topologySummary?.warnings)}
+            </Typography.Text>
           </Card>
 
           <Card className="surface-card" title="节点标签">
@@ -259,7 +368,7 @@ export function NodeDetailPage({ id, navigate }: { id: string; navigate: (next: 
         <Card className="surface-card" title="加速器明细">
           <ConsoleTable<NodeAccelerator>
             rowKey={(row) => row.id || row.uuid || `${row.type}-${row.device_index}`}
-            dataSource={node?.accelerators || []}
+            dataSource={accelerators}
             pagination={false}
             columns={[
               { title: "序号", dataIndex: "device_index", width: 90, render: valueOrDash },
@@ -274,9 +383,50 @@ export function NodeDetailPage({ id, navigate }: { id: string; navigate: (next: 
               },
               { title: "温度", dataIndex: "temperature_celsius", width: 110, render: (value) => fixedNumber(value, "°C") },
               { title: "功耗", dataIndex: "power_watts", width: 110, render: (value) => fixedNumber(value, "W") },
+              { title: "风扇", dataIndex: "fan_speed_percent", width: 110, render: percentText },
+              { title: "功耗上限", dataIndex: "power_limit_watts", width: 120, render: (value) => fixedNumber(value, "W") },
+              { title: "PCI Bus ID", dataIndex: "pci_bus_id", width: 180, ellipsis: true, render: (value) => <DetailValue value={value} /> },
+              { title: "NUMA", dataIndex: "numa_node", width: 100, render: valueOrDash },
               { title: "驱动", dataIndex: "driver_version", width: 150, ellipsis: true, render: (value) => <DetailValue value={value} /> },
               { title: "Runtime", dataIndex: "runtime_version", width: 150, ellipsis: true, render: (value) => <DetailValue value={value} /> },
               { title: "UUID", dataIndex: "uuid", width: 220, ellipsis: true, render: (value) => <DetailValue value={value} /> }
+            ]}
+          />
+        </Card>
+
+        <Card className="surface-card" title="网卡拓扑">
+          <ConsoleTable<NodeNetworkInterface>
+            rowKey={(row) => row.id || row.name}
+            dataSource={networkInterfaces}
+            pagination={false}
+            columns={[
+              { title: "名称", dataIndex: "name", width: 150, ellipsis: true, render: (value) => <DetailValue value={value} /> },
+              { title: "状态", dataIndex: "status", width: 110, render: (status) => <StatusTag status={String(status || "unknown")} /> },
+              { title: "速率", dataIndex: "speed_mbps", width: 120, render: (value) => (finiteNumber(value) === undefined ? "-" : `${value} Mbps`) },
+              { title: "驱动", dataIndex: "driver", width: 150, ellipsis: true, render: (value) => <DetailValue value={value} /> },
+              { title: "MAC", dataIndex: "mac_address", width: 180, ellipsis: true, render: (value) => <DetailValue value={value} /> },
+              { title: "IP", dataIndex: "ips", width: 240, ellipsis: true, render: (value) => <DetailValue value={joinedText(value)} /> },
+              { title: "PCI Bus ID", dataIndex: "pci_bus_id", width: 180, ellipsis: true, render: (value) => <DetailValue value={value} /> },
+              { title: "NUMA", dataIndex: "numa_node", width: 100, render: valueOrDash },
+              { title: "接收", dataIndex: "rx_bytes", width: 130, render: formatBytes },
+              { title: "发送", dataIndex: "tx_bytes", width: 130, render: formatBytes },
+              { title: "RDMA", dataIndex: "rdma_capable", width: 100, render: supportText }
+            ]}
+          />
+        </Card>
+
+        <Card className="surface-card" title="设备链路">
+          <ConsoleTable<NodeDeviceLink>
+            rowKey={(row) => row.id || `${row.source_type}-${row.source_id}-${row.target_type}-${row.target_id}-${row.relation_type}`}
+            dataSource={deviceLinks}
+            pagination={false}
+            columns={[
+              { title: "源设备", width: 220, ellipsis: true, render: (_, row) => <DetailValue value={`${valueOrDash(row.source_type)}:${valueOrDash(row.source_id)}`} /> },
+              { title: "目标设备", width: 220, ellipsis: true, render: (_, row) => <DetailValue value={`${valueOrDash(row.target_type)}:${valueOrDash(row.target_id)}`} /> },
+              { title: "关系", dataIndex: "relation_type", width: 150, render: valueOrDash },
+              { title: "状态", dataIndex: "status", width: 120, render: (status) => <StatusTag status={String(status || "unknown")} /> },
+              { title: "距离", dataIndex: "distance_score", width: 100, render: valueOrDash },
+              { title: "证据", dataIndex: "evidence", width: 280, ellipsis: true, render: (value) => <DetailValue value={compactJSON(value)} /> }
             ]}
           />
         </Card>

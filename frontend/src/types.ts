@@ -122,6 +122,8 @@ export interface NodeResourceSummary {
   cpu_usage_percent?: number;
   memory_usage_percent?: number;
   disk_usage_percent?: number;
+  network_rx_bytes?: number;
+  network_tx_bytes?: number;
 }
 
 export interface NodeAcceleratorSummary {
@@ -159,6 +161,44 @@ export interface NodeAccelerator {
   energy_joules?: number;
   driver_version?: string;
   runtime_version?: string;
+}
+
+export interface NodeHardwareTopologySummary {
+  status?: string;
+  last_collected_at?: string;
+  numa_node_count?: number;
+  pcie_device_count?: number;
+  network_interface_count?: number;
+  high_speed_nic_count?: number;
+  rdma_capable?: boolean;
+  warnings?: string[];
+}
+
+export interface NodeNetworkInterface {
+  id?: string;
+  name: string;
+  mac_address?: string;
+  ips?: string[];
+  status?: string;
+  speed_mbps?: number;
+  driver?: string;
+  pci_bus_id?: string;
+  numa_node?: number;
+  rx_bytes?: number;
+  tx_bytes?: number;
+  rdma_capable?: boolean;
+}
+
+export interface NodeDeviceLink {
+  id?: string;
+  source_type?: string;
+  source_id?: string;
+  target_type?: string;
+  target_id?: string;
+  relation_type?: string;
+  distance_score?: number;
+  status?: string;
+  evidence?: Record<string, unknown>;
 }
 
 export interface NodeDiagnostic {
@@ -241,6 +281,9 @@ export interface WorkstationNode {
   docker_status?: string;
   runtime_info?: string;
   accelerators?: NodeAccelerator[];
+  hardware_topology_summary?: NodeHardwareTopologySummary;
+  network_interfaces?: NodeNetworkInterface[];
+  device_links?: NodeDeviceLink[];
   diagnostics?: NodeDiagnostic[];
   services?: ServiceInstance[];
 }

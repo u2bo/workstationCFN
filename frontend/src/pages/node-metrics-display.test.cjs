@@ -8,6 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 test("node detail renders collected accelerator and diagnostic evidence", () => {
   const source = read("src/pages/NodeDetailPage.tsx");
+  const types = read("src/types.ts");
 
   assert.match(source, /node\?\.accelerators/);
   assert.match(source, /node\?\.diagnostics/);
@@ -15,6 +16,13 @@ test("node detail renders collected accelerator and diagnostic evidence", () => 
   assert.match(source, /runtime_version/);
   assert.match(source, /temperature_celsius/);
   assert.match(source, /power_watts/);
+  assert.match(source, /硬件拓扑/);
+  assert.match(source, /能耗与温度/);
+  assert.match(source, /network_rx_bytes/);
+  assert.match(source, /fan_speed_percent/);
+  assert.match(source, /pci_bus_id/);
+  assert.match(types, /interface NodeNetworkInterface/);
+  assert.match(types, /interface NodeHardwareTopologySummary/);
   assert.match(source, /raw/);
 });
 
