@@ -37,6 +37,12 @@ func TestNumericAndStringHelpers(t *testing.T) {
 	if got := OptionalFloat64Value(""); got != nil {
 		t.Fatalf("OptionalFloat64Value(empty) = %#v, want nil", got)
 	}
+	if got := BoolValue("yes"); !got {
+		t.Fatalf("BoolValue(yes) = false, want true")
+	}
+	if got := StringSliceValue([]any{"a", "", "b"}); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("StringSliceValue(...) = %#v, want [a b]", got)
+	}
 }
 
 func TestPercentAndAverageHelpers(t *testing.T) {

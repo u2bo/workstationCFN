@@ -63,6 +63,9 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 			Register: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("agent"))
 			}),
+			HardwareTopology: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("topology"))
+			}),
 		},
 		Access: ControlPlaneAccessRoutes{
 			Users: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +107,11 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 	handler.ServeHTTP(agent, httptest.NewRequest(http.MethodPost, "/api/agent/v1/register", nil))
 	if agent.Body.String() != "agent" {
 		t.Fatalf("agent body=%q", agent.Body.String())
+	}
+	topology := httptest.NewRecorder()
+	handler.ServeHTTP(topology, httptest.NewRequest(http.MethodPost, "/api/agent/v1/hardware-topology", nil))
+	if topology.Body.String() != "topology" {
+		t.Fatalf("agent topology body=%q", topology.Body.String())
 	}
 
 	users := httptest.NewRecorder()

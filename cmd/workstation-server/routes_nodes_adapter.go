@@ -22,6 +22,7 @@ type controlPlaneNodeBindings struct {
 	AgentMetrics                 http.Handler
 	AgentAccelerators            http.Handler
 	AgentDiagnostics             http.Handler
+	AgentHardwareTopology        http.Handler
 }
 
 func controlPlaneNodeRouteBindings(a *app) controlPlaneNodeBindings {
@@ -61,5 +62,6 @@ func controlPlaneNodeRouteBindings(a *app) controlPlaneNodeBindings {
 	bindings.AgentMetrics = http.HandlerFunc(nodes.HandleAgentMetrics)
 	bindings.AgentAccelerators = http.HandlerFunc(nodes.HandleAgentAccelerators)
 	bindings.AgentDiagnostics = http.HandlerFunc(nodes.HandleAgentDiagnostics)
+	bindings.AgentHardwareTopology = http.HandlerFunc(nodes.HandleAgentHardwareTopology)
 	return bindings
 }

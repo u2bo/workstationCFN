@@ -43,6 +43,7 @@ type AgentRegisterResponse struct {
 	AgentToken               string `json:"agent_token"`
 	HeartbeatIntervalSeconds int64  `json:"heartbeat_interval_seconds"`
 	MetricsIntervalSeconds   int64  `json:"metrics_interval_seconds"`
+	TopologyIntervalSeconds  int64  `json:"topology_interval_seconds"`
 }
 
 type AgentHeartbeatPayload map[string]any
@@ -56,6 +57,18 @@ type AgentAcceleratorUploadRequest struct {
 type AgentDiagnosticsUploadRequest struct {
 	NodeID string           `json:"node_id"`
 	Checks []map[string]any `json:"checks"`
+}
+
+type AgentHardwareTopologyUploadRequest struct {
+	NodeID            string            `json:"node_id"`
+	Status            string            `json:"status"`
+	CollectorVersion  string            `json:"collector_version"`
+	Capabilities      map[string]string `json:"capabilities"`
+	NUMANodes         []map[string]any  `json:"numa_nodes"`
+	PCIeDevices       []map[string]any  `json:"pcie_devices"`
+	NetworkInterfaces []map[string]any  `json:"network_interfaces"`
+	DeviceLinks       []map[string]any  `json:"device_links"`
+	Raw               map[string]any    `json:"raw"`
 }
 
 func (h Handlers) HandleAgentInstallReports(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +187,26 @@ func (h Handlers) HandleAgentDiagnostics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := h.RecordAgentDiagnostics(r.Context(), req, bearerToken(r)); err != nil {
+		httpapi.WriteError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h Handlers) HandleAgentHardwareTopology(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusMethodNotAllowed, Code: "METHOD_NOT_ALLOWED", Message: "method not allowed"})
+		return
+	}
+	if h.RecordAgentHardwareTopology == nil {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusInternalServerError, Code: "INTERNAL_ERROR", Message: "agent hardware topology recorder is not configured"})
+		return
+	}
+	var req AgentHardwareTopologyUploadRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.RecordAgentHardwareTopology(r.Context(), req, bearerToken(r)); err != nil {
 		httpapi.WriteError(w, err)
 		return
 	}

@@ -17,6 +17,8 @@ var (
 	numberValue          = servershared.NumberValue
 	optionalInt64Value   = servershared.OptionalInt64Value
 	optionalFloat64Value = servershared.OptionalFloat64Value
+	boolValue            = servershared.BoolValue
+	stringSliceValue     = servershared.StringSliceValue
 	stringValue          = servershared.StringValue
 	stringDefault        = servershared.StringDefault
 	firstNonNil          = servershared.FirstNonNil

@@ -181,3 +181,84 @@ func (a *app) recordAgentDiagnostics(ctx context.Context, req servernodes.AgentD
 		Diagnostics: diagnostics,
 	})
 }
+
+func (a *app) recordAgentHardwareTopology(ctx context.Context, req servernodes.AgentHardwareTopologyUploadRequest, bearerToken string) error {
+	if err := a.ensureAgentAuthorized(req.NodeID, bearerToken); err != nil {
+		return err
+	}
+	now := contextNow(ctx)
+	interfaces := make([]servernodes.AgentNetworkInterface, 0, len(req.NetworkInterfaces))
+	rdmaCapable := false
+	highSpeedNICCount := 0
+	for _, item := range req.NetworkInterfaces {
+		speedMbps := optionalInt64Value(item["speed_mbps"])
+		if speedMbps != nil && *speedMbps >= 10000 {
+			highSpeedNICCount++
+		}
+		if boolValue(item["rdma_capable"]) {
+			rdmaCapable = true
+		}
+		interfaces = append(interfaces, servernodes.AgentNetworkInterface{
+			InterfaceID:      mustID("nif"),
+			Name:             stringValue(item["name"]),
+			MACAddress:       stringValue(item["mac_address"]),
+			IPsJSON:          mustJSON(stringSliceValue(item["ips"])),
+			Status:           stringValue(item["status"]),
+			SpeedMbps:        speedMbps,
+			Duplex:           stringValue(item["duplex"]),
+			MTU:              optionalInt64Value(item["mtu"]),
+			Driver:           stringValue(item["driver"]),
+			PCIBusID:         stringValue(item["pci_bus_id"]),
+			NUMANode:         optionalInt64Value(item["numa_node"]),
+			RxBytes:          optionalInt64Value(item["rx_bytes"]),
+			TxBytes:          optionalInt64Value(item["tx_bytes"]),
+			RDMACapable:      boolValue(item["rdma_capable"]),
+			CapabilitiesJSON: mustJSON(mapValue(item["capabilities"])),
+		})
+	}
+	links := make([]servernodes.AgentDeviceLink, 0, len(req.DeviceLinks))
+	for _, item := range req.DeviceLinks {
+		links = append(links, servernodes.AgentDeviceLink{
+			LinkID:        mustID("link"),
+			SourceType:    stringValue(item["source_type"]),
+			SourceID:      stringValue(item["source_id"]),
+			TargetType:    stringValue(item["target_type"]),
+			TargetID:      stringValue(item["target_id"]),
+			RelationType:  stringValue(item["relation_type"]),
+			DistanceScore: optionalInt64Value(item["distance_score"]),
+			Status:        stringValue(item["status"]),
+			EvidenceJSON:  mustJSON(mapValue(item["evidence"])),
+		})
+	}
+	status := firstNonEmpty(req.Status, "unknown")
+	summary := map[string]any{
+		"status":                  status,
+		"last_collected_at":       iso(now),
+		"numa_node_count":         len(req.NUMANodes),
+		"pcie_device_count":       len(req.PCIeDevices),
+		"network_interface_count": len(req.NetworkInterfaces),
+		"high_speed_nic_count":    highSpeedNICCount,
+		"rdma_capable":            rdmaCapable,
+		"device_link_count":       len(req.DeviceLinks),
+		"collector_version":       req.CollectorVersion,
+	}
+	raw := map[string]any{
+		"capabilities":       req.Capabilities,
+		"numa_nodes":         req.NUMANodes,
+		"pcie_devices":       req.PCIeDevices,
+		"network_interfaces": req.NetworkInterfaces,
+		"device_links":       req.DeviceLinks,
+		"raw":                req.Raw,
+	}
+	return servernodes.RecordAgentHardwareTopology(a.sqlDB, servernodes.AgentHardwareTopologyReport{
+		SnapshotID:        mustID("topo"),
+		NodeID:            req.NodeID,
+		Status:            status,
+		SummaryJSON:       mustJSON(summary),
+		RawJSON:           mustJSON(raw),
+		CollectorVersion:  req.CollectorVersion,
+		CollectedAtMs:     now,
+		NetworkInterfaces: interfaces,
+		DeviceLinks:       links,
+	})
+}

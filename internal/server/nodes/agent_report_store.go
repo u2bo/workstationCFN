@@ -81,6 +81,48 @@ type AgentDiagnostic struct {
 	RawJSON      string
 }
 
+type AgentHardwareTopologyReport struct {
+	SnapshotID        string
+	NodeID            string
+	Status            string
+	SummaryJSON       string
+	RawJSON           string
+	CollectorVersion  string
+	CollectedAtMs     int64
+	NetworkInterfaces []AgentNetworkInterface
+	DeviceLinks       []AgentDeviceLink
+}
+
+type AgentNetworkInterface struct {
+	InterfaceID      string
+	Name             string
+	MACAddress       string
+	IPsJSON          string
+	Status           string
+	SpeedMbps        *int64
+	Duplex           string
+	MTU              *int64
+	Driver           string
+	PCIBusID         string
+	NUMANode         *int64
+	RxBytes          *int64
+	TxBytes          *int64
+	RDMACapable      bool
+	CapabilitiesJSON string
+}
+
+type AgentDeviceLink struct {
+	LinkID        string
+	SourceType    string
+	SourceID      string
+	TargetType    string
+	TargetID      string
+	RelationType  string
+	DistanceScore *int64
+	Status        string
+	EvidenceJSON  string
+}
+
 func RecordAgentHeartbeat(sqlDB *sql.DB, req AgentHeartbeatReport) error {
 	if strings.TrimSpace(req.HeartbeatID) == "" {
 		return fmt.Errorf("heartbeat id is required")
@@ -252,4 +294,102 @@ func RecordAgentDiagnostics(sqlDB *sql.DB, req AgentDiagnosticReport) error {
 		}
 	}
 	return nil
+}
+
+func RecordAgentHardwareTopology(sqlDB *sql.DB, req AgentHardwareTopologyReport) error {
+	if strings.TrimSpace(req.SnapshotID) == "" {
+		return fmt.Errorf("topology snapshot id is required")
+	}
+	if strings.TrimSpace(req.NodeID) == "" {
+		return fmt.Errorf("node id is required")
+	}
+	if req.CollectedAtMs <= 0 {
+		return fmt.Errorf("collected at millis is required")
+	}
+	tx, err := sqlDB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	status := firstNonEmpty(strings.TrimSpace(req.Status), "unknown")
+	summaryJSON := firstNonEmpty(strings.TrimSpace(req.SummaryJSON), "{}")
+	rawJSON := firstNonEmpty(strings.TrimSpace(req.RawJSON), "{}")
+	if _, err = tx.Exec(`INSERT INTO node_hardware_topology_snapshots (id, node_id, status, summary_json, raw_json, collector_version, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		req.SnapshotID,
+		req.NodeID,
+		status,
+		summaryJSON,
+		rawJSON,
+		req.CollectorVersion,
+		req.CollectedAtMs,
+		req.CollectedAtMs,
+	); err != nil {
+		return err
+	}
+	for _, nic := range req.NetworkInterfaces {
+		if strings.TrimSpace(nic.InterfaceID) == "" {
+			return fmt.Errorf("network interface id is required")
+		}
+		if strings.TrimSpace(nic.Name) == "" {
+			return fmt.Errorf("network interface name is required")
+		}
+		if _, err = tx.Exec(`INSERT INTO node_network_interfaces (id, node_id, name, mac_address, ips_json, status, speed_mbps, duplex, mtu, driver, pci_bus_id, numa_node, rx_bytes, tx_bytes, rdma_capable, capabilities_json, collected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, name) DO UPDATE SET mac_address=excluded.mac_address, ips_json=excluded.ips_json, status=excluded.status, speed_mbps=excluded.speed_mbps, duplex=excluded.duplex, mtu=excluded.mtu, driver=excluded.driver, pci_bus_id=excluded.pci_bus_id, numa_node=excluded.numa_node, rx_bytes=excluded.rx_bytes, tx_bytes=excluded.tx_bytes, rdma_capable=excluded.rdma_capable, capabilities_json=excluded.capabilities_json, collected_at=excluded.collected_at, updated_at=excluded.updated_at`,
+			nic.InterfaceID,
+			req.NodeID,
+			nic.Name,
+			nic.MACAddress,
+			firstNonEmpty(strings.TrimSpace(nic.IPsJSON), "[]"),
+			firstNonEmpty(strings.TrimSpace(nic.Status), "unknown"),
+			int64PtrValue(nic.SpeedMbps),
+			nic.Duplex,
+			int64PtrValue(nic.MTU),
+			nic.Driver,
+			nic.PCIBusID,
+			int64PtrValue(nic.NUMANode),
+			int64PtrValue(nic.RxBytes),
+			int64PtrValue(nic.TxBytes),
+			boolInt(nic.RDMACapable),
+			firstNonEmpty(strings.TrimSpace(nic.CapabilitiesJSON), "{}"),
+			req.CollectedAtMs,
+			req.CollectedAtMs,
+		); err != nil {
+			return err
+		}
+	}
+	for _, link := range req.DeviceLinks {
+		if strings.TrimSpace(link.LinkID) == "" {
+			return fmt.Errorf("device link id is required")
+		}
+		if _, err = tx.Exec(`INSERT INTO node_device_links (id, node_id, source_type, source_id, target_type, target_id, relation_type, distance_score, status, evidence_json, collected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, source_type, source_id, target_type, target_id, relation_type) DO UPDATE SET distance_score=excluded.distance_score, status=excluded.status, evidence_json=excluded.evidence_json, collected_at=excluded.collected_at, updated_at=excluded.updated_at`,
+			link.LinkID,
+			req.NodeID,
+			link.SourceType,
+			link.SourceID,
+			link.TargetType,
+			link.TargetID,
+			link.RelationType,
+			int64PtrValue(link.DistanceScore),
+			firstNonEmpty(strings.TrimSpace(link.Status), "unknown"),
+			firstNonEmpty(strings.TrimSpace(link.EvidenceJSON), "{}"),
+			req.CollectedAtMs,
+			req.CollectedAtMs,
+		); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`UPDATE nodes SET updated_at = ? WHERE id = ?`, req.CollectedAtMs, req.NodeID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func boolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }

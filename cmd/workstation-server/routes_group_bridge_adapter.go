@@ -86,12 +86,13 @@ func (b controlPlanePlatformBindings) toAppRoutes() serverapp.ControlPlanePlatfo
 
 func (b controlPlaneNodeBindings) agentRoutes() serverapp.ControlPlaneAgentRoutes {
 	return serverapp.ControlPlaneAgentRoutes{
-		Register:       b.AgentRegister,
-		K3sJoinConfig:  b.AgentK3sJoinConfig,
-		InstallReports: b.AgentInstallReports,
-		Heartbeat:      b.AgentHeartbeat,
-		Metrics:        b.AgentMetrics,
-		Accelerators:   b.AgentAccelerators,
-		Diagnostics:    b.AgentDiagnostics,
+		Register:         b.AgentRegister,
+		K3sJoinConfig:    b.AgentK3sJoinConfig,
+		InstallReports:   b.AgentInstallReports,
+		Heartbeat:        b.AgentHeartbeat,
+		Metrics:          b.AgentMetrics,
+		Accelerators:     b.AgentAccelerators,
+		Diagnostics:      b.AgentDiagnostics,
+		HardwareTopology: b.AgentHardwareTopology,
 	}
 }

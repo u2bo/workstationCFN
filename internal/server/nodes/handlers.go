@@ -141,31 +141,32 @@ type K3sJoinConfigResponse struct {
 }
 
 type Handlers struct {
-	DB                      *sql.DB
-	NowMillis               func(context.Context) int64
-	BuildNode               func(NodeRecord) (any, error)
-	NodeDetail              func(string) (any, error)
-	DeleteNode              func(string) error
-	UpdateNodeLabels        func(context.Context, string, map[string]any) (any, error)
-	SetNodeSchedulingState  func(string, bool, string, string) (any, error)
-	IssueJoinToken          func(context.Context, JoinTokenIssueRequest) (JoinTokenIssueResult, error)
-	UploadInstallReport     func(context.Context, AgentInstallReportUploadRequest, string) (InstallReportResponse, error)
-	RegisterAgent           func(context.Context, AgentRegisterRequest) (AgentRegisterResponse, error)
-	RecordAgentHeartbeat    func(context.Context, AgentHeartbeatPayload, string) error
-	RecordAgentMetrics      func(context.Context, AgentMetricsPayload, string) error
-	RecordAgentAccelerators func(context.Context, AgentAcceleratorUploadRequest, string) error
-	RecordAgentDiagnostics  func(context.Context, AgentDiagnosticsUploadRequest, string) error
-	ScanSubnet              func(DiscoveryScanHTTPRequest) ([]DiscoveryCandidateResponse, error)
-	CreateScanJob           func(context.Context, DiscoveryScanHTTPRequest, string) (DiscoveryScanJobResponse, error)
-	FinishScanJob           func(string, string, int64, string) error
-	GetScanJob              func(string) (DiscoveryScanJobResponse, error)
-	CancelScanJob           func(string) (DiscoveryScanJobResponse, error)
-	ListScanJobs            func(int) ([]DiscoveryScanJobResponse, error)
-	UpsertCandidate         func(DiscoveryCandidateResponse, bool) (DiscoveryCandidateResponse, error)
-	GetCandidate            func(string) (DiscoveryCandidateResponse, error)
-	ListCandidates          func(int, int, string) ([]DiscoveryCandidateResponse, int, error)
-	IssueCandidateJoinToken func(context.Context, DiscoveryCandidateResponse, DiscoveryInviteRequest, string, string) (JoinTokenIssueResult, DiscoveryCandidateResponse, error)
-	ResolveK3sJoinConfig    func(context.Context, K3sJoinConfigRequest) (K3sJoinConfigResponse, error)
+	DB                          *sql.DB
+	NowMillis                   func(context.Context) int64
+	BuildNode                   func(NodeRecord) (any, error)
+	NodeDetail                  func(string) (any, error)
+	DeleteNode                  func(string) error
+	UpdateNodeLabels            func(context.Context, string, map[string]any) (any, error)
+	SetNodeSchedulingState      func(string, bool, string, string) (any, error)
+	IssueJoinToken              func(context.Context, JoinTokenIssueRequest) (JoinTokenIssueResult, error)
+	UploadInstallReport         func(context.Context, AgentInstallReportUploadRequest, string) (InstallReportResponse, error)
+	RegisterAgent               func(context.Context, AgentRegisterRequest) (AgentRegisterResponse, error)
+	RecordAgentHeartbeat        func(context.Context, AgentHeartbeatPayload, string) error
+	RecordAgentMetrics          func(context.Context, AgentMetricsPayload, string) error
+	RecordAgentAccelerators     func(context.Context, AgentAcceleratorUploadRequest, string) error
+	RecordAgentDiagnostics      func(context.Context, AgentDiagnosticsUploadRequest, string) error
+	RecordAgentHardwareTopology func(context.Context, AgentHardwareTopologyUploadRequest, string) error
+	ScanSubnet                  func(DiscoveryScanHTTPRequest) ([]DiscoveryCandidateResponse, error)
+	CreateScanJob               func(context.Context, DiscoveryScanHTTPRequest, string) (DiscoveryScanJobResponse, error)
+	FinishScanJob               func(string, string, int64, string) error
+	GetScanJob                  func(string) (DiscoveryScanJobResponse, error)
+	CancelScanJob               func(string) (DiscoveryScanJobResponse, error)
+	ListScanJobs                func(int) ([]DiscoveryScanJobResponse, error)
+	UpsertCandidate             func(DiscoveryCandidateResponse, bool) (DiscoveryCandidateResponse, error)
+	GetCandidate                func(string) (DiscoveryCandidateResponse, error)
+	ListCandidates              func(int, int, string) ([]DiscoveryCandidateResponse, int, error)
+	IssueCandidateJoinToken     func(context.Context, DiscoveryCandidateResponse, DiscoveryInviteRequest, string, string) (JoinTokenIssueResult, DiscoveryCandidateResponse, error)
+	ResolveK3sJoinConfig        func(context.Context, K3sJoinConfigRequest) (K3sJoinConfigResponse, error)
 }
 
 func (h Handlers) HandleNodes(w http.ResponseWriter, r *http.Request) {

@@ -163,3 +163,32 @@ func TestHandleAgentDiagnosticsPassesPayloadAndBearerToken(t *testing.T) {
 		t.Fatalf("unexpected bearer token: %q", gotBearer)
 	}
 }
+
+func TestHandleAgentHardwareTopologyPassesPayloadAndBearerToken(t *testing.T) {
+	var gotBearer string
+	handler := Handlers{
+		RecordAgentHardwareTopology: func(_ context.Context, req AgentHardwareTopologyUploadRequest, bearerToken string) error {
+			gotBearer = bearerToken
+			if req.NodeID != "node_1" || req.Status != "partial" || len(req.NetworkInterfaces) != 1 || len(req.DeviceLinks) != 1 {
+				t.Fatalf("unexpected hardware topology payload: %+v", req)
+			}
+			if stringValue(req.NetworkInterfaces[0]["name"]) != "eth0" || stringValue(req.DeviceLinks[0]["relation_type"]) != "same_numa_node" {
+				t.Fatalf("unexpected hardware topology nested payload: %+v", req)
+			}
+			return nil
+		},
+	}
+
+	body := `{"node_id":"node_1","status":"partial","collector_version":"0.1.0","network_interfaces":[{"name":"eth0","status":"up"}],"device_links":[{"source_type":"accelerator","source_id":"GPU-1","target_type":"network_interface","target_id":"eth0","relation_type":"same_numa_node","status":"ok"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/agent/v1/hardware-topology", strings.NewReader(body))
+	req.Header.Set("authorization", "Bearer agent_token_1")
+	rec := httptest.NewRecorder()
+	callNodesHandler(t, handler, "HandleAgentHardwareTopology", rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if gotBearer != "agent_token_1" {
+		t.Fatalf("unexpected bearer token: %q", gotBearer)
+	}
+}

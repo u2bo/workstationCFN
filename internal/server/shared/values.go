@@ -230,6 +230,48 @@ func OptionalFloat64Value(value any) *float64 {
 	}
 }
 
+func BoolValue(value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return v
+	case string:
+		text := strings.ToLower(strings.TrimSpace(v))
+		return text == "true" || text == "1" || text == "yes"
+	case int:
+		return v != 0
+	case int64:
+		return v != 0
+	case float64:
+		return v != 0
+	default:
+		return false
+	}
+}
+
+func StringSliceValue(value any) []string {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case []string:
+		return append([]string{}, v...)
+	case []any:
+		result := make([]string, 0, len(v))
+		for _, item := range v {
+			text := strings.TrimSpace(StringValue(item))
+			if text != "" {
+				result = append(result, text)
+			}
+		}
+		return result
+	default:
+		text := strings.TrimSpace(StringValue(value))
+		if text == "" {
+			return nil
+		}
+		return []string{text}
+	}
+}
+
 func StringValue(value any) string {
 	if value == nil {
 		return ""

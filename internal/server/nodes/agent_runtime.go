@@ -142,6 +142,7 @@ func (r AgentRuntime) RegisterAgent(ctx context.Context, req AgentRegisterReques
 		AgentToken:               agentToken,
 		HeartbeatIntervalSeconds: 15,
 		MetricsIntervalSeconds:   30,
+		TopologyIntervalSeconds:  600,
 	}, nil
 }
 

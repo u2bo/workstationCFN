@@ -97,13 +97,14 @@ type ControlPlaneAccessRoutes struct {
 }
 
 type ControlPlaneAgentRoutes struct {
-	Register       http.Handler
-	K3sJoinConfig  http.Handler
-	InstallReports http.Handler
-	Heartbeat      http.Handler
-	Metrics        http.Handler
-	Accelerators   http.Handler
-	Diagnostics    http.Handler
+	Register         http.Handler
+	K3sJoinConfig    http.Handler
+	InstallReports   http.Handler
+	Heartbeat        http.Handler
+	Metrics          http.Handler
+	Accelerators     http.Handler
+	Diagnostics      http.Handler
+	HardwareTopology http.Handler
 }
 
 func BuildControlPlaneHandler(
@@ -209,6 +210,7 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/agent/v1/metrics", routes.Agent.Metrics)
 	registerRoute(mux, "/api/agent/v1/accelerators", routes.Agent.Accelerators)
 	registerRoute(mux, "/api/agent/v1/diagnostics", routes.Agent.Diagnostics)
+	registerRoute(mux, "/api/agent/v1/hardware-topology", routes.Agent.HardwareTopology)
 
 	RegisterStaticRoutes(mux, routes.PublicDir)
 	return CORS(mux)

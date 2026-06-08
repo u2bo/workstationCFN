@@ -286,6 +286,93 @@ FROM node_diagnostics WHERE node_id='node_1' AND check_key='docker.runtime'`).Sc
 	}
 }
 
+func TestRecordAgentHardwareTopologyStoresSnapshotInterfacesAndLinks(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+	seedAgentReportNode(t, sqlDB)
+
+	err := RecordAgentHardwareTopology(sqlDB, AgentHardwareTopologyReport{
+		SnapshotID:       "topo_1",
+		NodeID:           "node_1",
+		Status:           "partial",
+		SummaryJSON:      `{"numa_node_count":2,"network_interface_count":1}`,
+		RawJSON:          `{"capabilities":{"numa":"ok"}}`,
+		CollectorVersion: "0.1.0",
+		CollectedAtMs:    7000,
+		NetworkInterfaces: []AgentNetworkInterface{{
+			InterfaceID:      "nif_1",
+			Name:             "eth0",
+			MACAddress:       "aa:bb:cc:dd:ee:ff",
+			IPsJSON:          `["10.0.0.10"]`,
+			Status:           "up",
+			SpeedMbps:        int64PtrAgentReport(25000),
+			Duplex:           "full",
+			MTU:              int64PtrAgentReport(1500),
+			Driver:           "mlx5_core",
+			PCIBusID:         "00000000:b1:00.0",
+			NUMANode:         int64PtrAgentReport(0),
+			RxBytes:          int64PtrAgentReport(1234),
+			TxBytes:          int64PtrAgentReport(5678),
+			RDMACapable:      true,
+			CapabilitiesJSON: `{"rdma":"ok"}`,
+		}},
+		DeviceLinks: []AgentDeviceLink{{
+			LinkID:        "link_1",
+			SourceType:    "accelerator",
+			SourceID:      "GPU-1",
+			TargetType:    "network_interface",
+			TargetID:      "eth0",
+			RelationType:  "same_numa_node",
+			DistanceScore: int64PtrAgentReport(10),
+			Status:        "ok",
+			EvidenceJSON:  `{"numa_node":0}`,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("record topology: %v", err)
+	}
+
+	var snapshot struct {
+		Status           string
+		SummaryJSON      string
+		RawJSON          string
+		CollectorVersion string
+		CollectedAt      int64
+	}
+	if err := sqlDB.QueryRow(`SELECT status, summary_json, raw_json, collector_version, collected_at FROM node_hardware_topology_snapshots WHERE id='topo_1'`).Scan(&snapshot.Status, &snapshot.SummaryJSON, &snapshot.RawJSON, &snapshot.CollectorVersion, &snapshot.CollectedAt); err != nil {
+		t.Fatalf("query topology snapshot: %v", err)
+	}
+	if snapshot.Status != "partial" || snapshot.SummaryJSON == "" || snapshot.RawJSON == "" || snapshot.CollectorVersion != "0.1.0" || snapshot.CollectedAt != 7000 {
+		t.Fatalf("unexpected topology snapshot: %+v", snapshot)
+	}
+
+	var nic struct {
+		Name        string
+		SpeedMbps   int64
+		PCIBusID    string
+		RDMACapable int64
+		RxBytes     int64
+		TxBytes     int64
+	}
+	if err := sqlDB.QueryRow(`SELECT name, speed_mbps, pci_bus_id, rdma_capable, rx_bytes, tx_bytes FROM node_network_interfaces WHERE id='nif_1'`).Scan(&nic.Name, &nic.SpeedMbps, &nic.PCIBusID, &nic.RDMACapable, &nic.RxBytes, &nic.TxBytes); err != nil {
+		t.Fatalf("query topology nic: %v", err)
+	}
+	if nic.Name != "eth0" || nic.SpeedMbps != 25000 || nic.PCIBusID != "00000000:b1:00.0" || nic.RDMACapable != 1 || nic.RxBytes != 1234 || nic.TxBytes != 5678 {
+		t.Fatalf("unexpected topology nic: %+v", nic)
+	}
+
+	var link struct {
+		SourceID      string
+		RelationType  string
+		DistanceScore int64
+	}
+	if err := sqlDB.QueryRow(`SELECT source_id, relation_type, distance_score FROM node_device_links WHERE id='link_1'`).Scan(&link.SourceID, &link.RelationType, &link.DistanceScore); err != nil {
+		t.Fatalf("query topology link: %v", err)
+	}
+	if link.SourceID != "GPU-1" || link.RelationType != "same_numa_node" || link.DistanceScore != 10 {
+		t.Fatalf("unexpected topology link: %+v", link)
+	}
+}
+
 func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	sqlDB, err := sql.Open("sqlite", ":memory:")
@@ -389,6 +476,52 @@ func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
   checked_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   UNIQUE(node_id, check_key)
+)`,
+		`CREATE TABLE node_hardware_topology_snapshots (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  raw_json TEXT NOT NULL DEFAULT '{}',
+  collector_version TEXT,
+  collected_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE node_network_interfaces (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mac_address TEXT,
+  ips_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL,
+  speed_mbps INTEGER,
+  duplex TEXT,
+  mtu INTEGER,
+  driver TEXT,
+  pci_bus_id TEXT,
+  numa_node INTEGER,
+  rx_bytes INTEGER,
+  tx_bytes INTEGER,
+  rdma_capable INTEGER NOT NULL DEFAULT 0,
+  capabilities_json TEXT NOT NULL DEFAULT '{}',
+  collected_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(node_id, name)
+)`,
+		`CREATE TABLE node_device_links (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  relation_type TEXT NOT NULL,
+  distance_score INTEGER,
+  status TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '{}',
+  collected_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(node_id, source_type, source_id, target_type, target_id, relation_type)
 )`,
 	}
 	for _, stmt := range stmts {
