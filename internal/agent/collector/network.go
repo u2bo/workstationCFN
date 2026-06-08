@@ -10,21 +10,21 @@ import (
 )
 
 type NetworkInterfaceSample struct {
-	Name             string
-	MACAddress       string
-	IPs              []string
-	Status           string
-	SpeedMbps        int64
-	Duplex           string
-	MTU              int64
-	Driver           string
-	PCIBusID         string
-	NUMANode         *int64
-	RxBytes          int64
-	TxBytes          int64
-	RDMACapable      bool
-	Capabilities     map[string]any
-	CollectionStatus string
+	Name             string         `json:"name"`
+	MACAddress       string         `json:"mac_address,omitempty"`
+	IPs              []string       `json:"ips,omitempty"`
+	Status           string         `json:"status"`
+	SpeedMbps        int64          `json:"speed_mbps,omitempty"`
+	Duplex           string         `json:"duplex,omitempty"`
+	MTU              int64          `json:"mtu,omitempty"`
+	Driver           string         `json:"driver,omitempty"`
+	PCIBusID         string         `json:"pci_bus_id,omitempty"`
+	NUMANode         *int64         `json:"numa_node,omitempty"`
+	RxBytes          int64          `json:"rx_bytes,omitempty"`
+	TxBytes          int64          `json:"tx_bytes,omitempty"`
+	RDMACapable      bool           `json:"rdma_capable,omitempty"`
+	Capabilities     map[string]any `json:"capabilities,omitempty"`
+	CollectionStatus string         `json:"collection_status,omitempty"`
 }
 
 type NetworkCounterSummary struct {

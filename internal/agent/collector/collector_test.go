@@ -1,7 +1,9 @@
 package collector
 
 import (
+	"encoding/json"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -86,6 +88,49 @@ func TestParseNvidiaSmiOmitsUnsupportedOptionalEnergyFields(t *testing.T) {
 	}
 	if _, ok := items[0]["fan_speed_percent"]; ok {
 		t.Fatalf("unsupported fan_speed_percent should be omitted: %+v", items[0])
+	}
+}
+
+func TestParseLscpuJSONBuildsNUMANodes(t *testing.T) {
+	raw := `{"lscpu":[{"field":"NUMA node(s):","data":"2"},{"field":"NUMA node0 CPU(s):","data":"0-15"},{"field":"NUMA node1 CPU(s):","data":"16-31"}]}`
+	got := parseLscpuJSON(raw)
+	if len(got) != 2 {
+		t.Fatalf("expected two NUMA nodes, got %+v", got)
+	}
+	if got[0].ID != 0 || got[0].CPUs != "0-15" || got[1].ID != 1 || got[1].CPUs != "16-31" {
+		t.Fatalf("unexpected NUMA nodes: %+v", got)
+	}
+}
+
+func TestParseLspciDeviceIncludesPCIBusAndNUMA(t *testing.T) {
+	raw := "Slot:\t00000000:65:00.0\nClass:\tVGA compatible controller\nVendor:\tNVIDIA Corporation\nDevice:\tAD102\nNUMANode:\t1\n\nSlot:\t00000000:b1:00.0\nClass:\tEthernet controller\nVendor:\tMellanox Technologies\nDevice:\tConnectX-6\nNUMANode:\t0\n"
+	got := parseLspciMachineReadable(raw)
+	if len(got) != 2 {
+		t.Fatalf("expected two PCIe devices, got %+v", got)
+	}
+	if got[0].PCIBusID != "00000000:65:00.0" || got[0].NUMANode == nil || *got[0].NUMANode != 1 || got[1].Class != "Ethernet controller" {
+		t.Fatalf("unexpected PCIe devices: %+v", got)
+	}
+}
+
+func TestHardwareTopologyUnsupportedOnNonLinuxHasExplicitStatus(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Skip("non-Linux fallback is verified on Windows builds")
+	}
+	got := HardwareTopology("node_1", "test-version")
+	if got.NodeID != "node_1" || got.Status != "unsupported" || got.Capabilities["hardware_topology"] != "unsupported" {
+		t.Fatalf("unexpected unsupported topology snapshot: %+v", got)
+	}
+}
+
+func TestNetworkInterfaceSampleUsesSnakeCaseJSONFields(t *testing.T) {
+	raw, err := json.Marshal(NetworkInterfaceSample{Name: "eth0", PCIBusID: "00000000:b1:00.0", RxBytes: 1, TxBytes: 2})
+	if err != nil {
+		t.Fatalf("marshal network interface sample: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"pci_bus_id"`) || !strings.Contains(text, `"rx_bytes"`) || strings.Contains(text, `"PCIBusID"`) {
+		t.Fatalf("network interface JSON should use snake_case fields: %s", text)
 	}
 }
 
