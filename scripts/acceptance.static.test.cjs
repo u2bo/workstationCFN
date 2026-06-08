@@ -101,6 +101,23 @@ test("BGE-M3 Embedding and Rerank service images have buildable sources", () => 
   assert.match(buildScript, /workstation\/bge-reranker-v2-m3:latest/);
 });
 
+test("resource collection phase 2 docs describe hardware topology and energy fields", () => {
+  const apiSpec = fs.readFileSync("docs/api/mvp-data-model-and-api-spec.md", "utf8");
+  const lenovoPlan = fs.readFileSync("docs/product/lenovo-requirement-gap-and-delivery-plan.md", "utf8");
+  const designSpec = fs.readFileSync("docs/superpowers/specs/2026-06-08-resource-collection-phase-2-hardware-topology-energy-design.md", "utf8");
+
+  for (const source of [apiSpec, lenovoPlan, designSpec]) {
+    assert.match(source, /hardware topology/);
+    assert.match(source, /network_rx_bytes/);
+    assert.match(source, /fan_speed_percent/);
+    assert.match(source, /pci_bus_id/);
+    assert.match(source, /node_hardware_topology_snapshots/);
+  }
+  assert.match(apiSpec, /\/api\/agent\/v1\/hardware-topology/);
+  assert.match(lenovoPlan, /资源采集 Phase 2/);
+  assert.match(designSpec, /状态：已实现/);
+});
+
 test("control plane and agent include upgrade and uninstall scripts", () => {
   const controlUninstall = fs.readFileSync("scripts/uninstall-control-plane.sh", "utf8");
   const agentUninstall = fs.readFileSync("scripts/uninstall-agent.sh", "utf8");

@@ -483,9 +483,23 @@ P1 新增了一条“发现 -> 告警 -> 日志 -> 运维工作台”的售后�
 | 告警中心 | 已补齐 P1 版 | 已有统一告警聚合、确认、恢复和详情查看 |
 | 日志中心 | 已补齐 P1 版 | 已有统一日志聚合、检索、摘要和分页 |
 | 运维工作台 | 已补齐 P1 版 | 已有异常汇总、关键日志和售后排障入口 |
+| 资源采集 Phase 2 | 已补齐 P1 版 | 已有 network_rx_bytes/network_tx_bytes、fan_speed_percent、power_limit_watts、pci_bus_id、node_hardware_topology_snapshots、hardware topology 展示和风险摘要 |
 | 智能调度 / 队列 | 未做 | 不在当前目标范围 |
 | Team AI 账号对接 | 未做 | 当前仍是本地账号体系 |
 | 全量离线安装体系 | 未做 | 当前仍以在线脚本/发布包为主 |
+
+### 8.1 资源采集 Phase 2 对标更新
+
+针对联想需求中“CPU/GPU/内存/磁盘等资源监控、关键指标可视、售后问题定位”的要求，当前资源采集 Phase 2 已完成最小闭环：
+
+- Agent 快速指标已补齐网络收发：`network_rx_bytes`、`network_tx_bytes`。
+- NVIDIA GPU 指标已扩展：`fan_speed_percent`、`power_limit_watts`、`energy_joules`，并保留温度、功耗、显存、利用率。
+- 加速器 inventory 已扩展：`pci_bus_id`、`numa_node`、`vbios_version`、`compute_mode`、`mig_mode`。
+- 后端新增硬件拓扑快照表 `node_hardware_topology_snapshots`，并配套 `node_network_interfaces`、`node_device_links` 保存网卡画像和设备关系。
+- 节点详情、资源拓扑、算力池资源模型和首页总览已展示 hardware topology readiness、RDMA/高速网卡、温度/功耗风险和拓扑采集状态。
+- 当前只把硬件拓扑作为展示、运维告警信号和调度预留数据，不做基于 NUMA/PCIe/GPU-NIC 距离的硬调度、抢占或自动迁移。
+
+这意味着资源采集已经从“基础监控面板”推进到“可解释硬件资源画像”的 P1 水平，满足后续联想算力调度能力继续演进的数据基础。
 
 ## 9. 当前仍保留的明确差距
 

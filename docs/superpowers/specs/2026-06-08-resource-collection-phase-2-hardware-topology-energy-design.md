@@ -1,7 +1,7 @@
 # 资源采集 Phase 2：硬件拓扑与能耗温度闭环设计
 
 日期：2026-06-08
-状态：已确认，待实施计划
+状态：已实现，Phase 2 最小闭环完成
 适用范围：WorkstationCFN Agent、节点管理、资源拓扑、算力池化、调度预留、运维告警
 
 ## 1. 背景
@@ -14,6 +14,18 @@
 2. **能耗与温度墙监测**：展示 GPU 功耗、温度、风扇和节点能耗，用于容量判断和安全运维。
 
 当前系统中的“资源拓扑”页面是平台对象拓扑，展示算力池、节点、服务、任务、队列、额度、告警之间的关系，不等同于硬件拓扑。硬件拓扑需要由 Agent 在节点本地采集并上报，再由控制面进行存储、API 输出、页面展示和后续调度消费。
+
+### 1.1 实施结果更新
+
+截至 2026-06-08，本设计中的 Phase 2 最小闭环已落地：
+
+- Agent 已上报网络收发指标 `network_rx_bytes`、`network_tx_bytes`。
+- NVIDIA 加速器已扩展 `pci_bus_id`、`numa_node`、`fan_speed_percent`、`power_limit_watts`、`energy_joules` 等字段。
+- 后端已新增并写入 `node_hardware_topology_snapshots`、`node_network_interfaces`、`node_device_links`。
+- 节点详情已展示 network、能耗温度、PCI、NUMA、网卡和设备关系。
+- 资源拓扑与算力池已展示 hardware topology readiness、高速网卡和 RDMA 摘要。
+- 首页总览已展示硬件风险数量，并将温度、功耗和硬件拓扑采集失败作为运维可见信号。
+- 本阶段仍不启用基于 hardware topology 的硬调度、抢占、迁移或自动亲和绑定。
 
 ## 2. 当前能力判断
 
@@ -29,26 +41,27 @@
 | GPU 利用率 | 已实现 | `utilization.gpu` |
 | GPU 温度 | 已实现 | `temperature.gpu` |
 | GPU 功耗 | 已实现 | `power.draw` |
+| GPU 风扇 | 已实现 | `fan_speed_percent` 来自 `fan.speed`，采集不到时保持 null |
+| GPU 功率上限 | 已实现 | `power_limit_watts` 来自 `power.limit`，用于判断是否接近功耗墙 |
+| GPU PCI/NUMA 字段 | 已实现 | `pci_bus_id`、`numa_node`、`vbios_version`、`compute_mode`、`mig_mode` |
 | Huawei Ascend NPU 试点采集 | 已实现第一版 | 基于 `npu-smi info` 解析 |
 | 加速器存储 | 已实现 | `accelerators` 和 `accelerator_metrics` |
-| 节点详情加速器展示 | 已实现 | 显示型号、显存、利用率、温度、功耗、驱动、runtime |
-| 网络流量字段 | 部分具备 | `node_metrics` 表有 `network_rx_bytes/network_tx_bytes` 字段，但 Agent 尚未上报，后端插入也未闭环 |
+| 节点详情加速器展示 | 已实现 | 显示型号、显存、利用率、温度、功耗、风扇、功率上限、PCI、NUMA、驱动、runtime |
+| 网络流量闭环 | 已实现 | Agent 上报并由后端写入 `network_rx_bytes/network_tx_bytes` |
+| 硬件拓扑快照 | 已实现 | `node_hardware_topology_snapshots` 保存 status、summary、raw evidence |
+| 网卡清单 | 已实现 | `node_network_interfaces` 保存网卡名、MAC、IP、速率、驱动、PCI、NUMA、RDMA、rx/tx |
+| 设备关系 | 已实现 | `node_device_links` 保存 GPU/NIC/NUMA 等关系和 distance_score |
+| 页面闭环 | 已实现 | 节点详情、资源拓扑、算力池资源模型、首页硬件风险均已消费 hardware topology 数据 |
 
-### 2.2 尚未闭环
+### 2.2 尚未完全闭环
 
 | 能力 | 当前缺口 | 影响 |
 |---|---|---|
-| NUMA 拓扑 | 未采集 CPU socket、NUMA node、NUMA 内存、CPU 核分布 | 无法为 NUMA 亲和调度和容量解释提供依据 |
-| PCIe 拓扑 | 未采集 GPU/NIC 的 PCI Bus、链路宽度、链路速率、父子关系 | 无法判断 GPU 与网卡距离、PCIe 带宽瓶颈 |
-| GPU 与 NUMA 关系 | 未采集 GPU 所在 NUMA 节点 | 无法做 GPU/CPU/内存亲和建议 |
-| GPU 与网卡关系 | 未采集 GPU/NIC 拓扑距离、RDMA、RoCE、InfiniBand 状态 | 无法支撑高速网络相关调度预留 |
-| 网卡清单 | 未采集网卡名、MAC、IP、速率、驱动、状态、收发流量 | 节点详情和运维排障信息不完整 |
-| GPU 风扇 | 未采集 `fan.speed` | 无法展示温度墙相关散热信号 |
-| GPU 功率上限 | 未采集 `power.limit` | 无法判断功耗是否接近限制 |
 | 节点整机能耗 | 未采集 IPMI/Redfish/PDU/CPU RAPL | 暂不能展示节点级功耗和累计能耗 |
-| 拓扑采集状态 | 未区分“不支持、缺命令、权限不足、采集失败、数据为空” | 用户无法判断是没有硬件还是采集链路失败 |
-| 页面闭环 | 没有硬件拓扑专区 | 用户只能看到平台拓扑，看不到硬件拓扑 |
-| 调度预留 | 没有把拓扑信息进入调度数据模型 | 后续拓扑感知调度没有稳定输入 |
+| 拓扑感知硬调度 | 仅展示和预留，不参与强制调度决策 | 还不能自动根据 NUMA/PCIe/GPU-NIC 距离做亲和、抢占或迁移 |
+| Windows 完整硬件拓扑 | 当前仅基础资源、网卡基础画像和可用 NVIDIA 指标 | Windows 节点不能与 Linux worker 等价验收 hardware topology |
+| 多厂商全覆盖 | NVIDIA/Linux 为主，NPU 和其他 GPU/NIC 仍是试点或待扩展 | 生产交付前需要按客户硬件矩阵补采集器和验收样例 |
+| 交换机/机架网络拓扑 | 仅采节点本机网卡和设备关系 | 不能表达跨节点链路、交换机、机架级带宽瓶颈 |
 
 ## 3. 目标
 
@@ -897,12 +910,11 @@ POST /api/v1/nodes/{id}/hardware-topology/refresh
 
 ## 18. 推荐下一步
 
-建议下一步进入实施计划，优先做 **阶段 1 + 阶段 2 的最小闭环**：
+Phase 2 最小闭环已完成，下一步建议进入现场验收和 Phase 3 调度消费设计：
 
-1. 网络流量闭环。
-2. GPU PCIe、风扇、功率上限闭环。
-3. Linux 网卡清单闭环。
-4. 硬件拓扑上报 API 和快照存储。
-5. 节点详情硬件拓扑摘要展示。
+1. 在真实 Linux NVIDIA worker 上采集并保存 `network_rx_bytes/network_tx_bytes`、`pci_bus_id`、`fan_speed_percent`、`power_limit_watts`、`node_hardware_topology_snapshots` 证据。
+2. 补一份现场验收报告，覆盖节点详情、资源拓扑、算力池和首页硬件风险展示。
+3. 设计 Phase 3 拓扑感知调度，只先做“建议/评分/解释”，不直接启用强制迁移和抢占。
+4. 按客户硬件矩阵补充 NPU、其他 GPU/NIC、Redfish/IPMI 能耗采集器。
 
-这样可以最快把图片中的两项需求从“部分有指标”推进到“采集、存储、API、页面可验收”的状态。NUMA/GPU-NIC 关系和告警可以紧随其后继续迭代。
+这样可以把硬件拓扑（hardware topology）能力从“可视化闭环”推进到“可解释调度输入”，同时保持 MVP 的风险边界清晰。

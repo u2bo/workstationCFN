@@ -40,6 +40,7 @@ status: draft
 | NodeHeartbeat | Agent 心跳 |
 | NodeMetric | 节点近期资源指标 |
 | Accelerator | GPU/NPU 设备信息 |
+| NodeHardwareTopology | 节点硬件拓扑（hardware topology）快照、网卡和设备关系 |
 | NodeDiagnostic | 节点环境和诊断结果 |
 | ServiceTemplate | 内置服务模板 |
 | ServiceInstance | 用户部署出的服务实例 |
@@ -276,6 +277,12 @@ Agent 心跳流水表。MVP 可只保留近期数据，避免 SQLite 膨胀。
 | device_index | INTEGER | NULL | 设备序号 |
 | uuid | TEXT | NULL | GPU UUID/NPU ID |
 | memory_total_bytes | INTEGER | NULL | 显存/设备内存总量 |
+| pci_bus_id | TEXT | NULL | PCI Bus ID，用于硬件拓扑关联 |
+| numa_node | INTEGER | NULL | 设备所在 NUMA node |
+| vbios_version | TEXT | NULL | GPU VBIOS 版本 |
+| compute_mode | TEXT | NULL | GPU compute mode |
+| mig_mode | TEXT | NULL | MIG 模式 |
+| topology_json | TEXT | NOT NULL DEFAULT '{}' | 厂商拓扑摘要，保留少量结构化扩展 |
 | driver_version | TEXT | NULL | 驱动版本 |
 | runtime_version | TEXT | NULL | runtime/CUDA/SDK 版本 |
 | created_at | INTEGER | NOT NULL | 创建时间 |
@@ -294,8 +301,68 @@ Agent 心跳流水表。MVP 可只保留近期数据，避免 SQLite 膨胀。
 | memory_used_bytes | INTEGER | NULL | 显存/设备内存使用量 |
 | temperature_celsius | REAL | NULL | 温度 |
 | power_watts | REAL | NULL | 功耗，能采集则填 |
+| fan_speed_percent | REAL | NULL | 风扇转速百分比，能采集则填 |
+| power_limit_watts | REAL | NULL | 功率上限，用于判断是否接近功耗墙 |
+| energy_joules | REAL | NULL | 累计能耗，可选采集来源支持时填写 |
 | collected_at | INTEGER | NOT NULL | 采集时间 |
 | created_at | INTEGER | NOT NULL | 入库时间 |
+
+### 5.8.1 resource collection phase 2 hardware topology tables
+
+资源采集 Phase 2 新增硬件拓扑（hardware topology）闭环。目标是让 Agent 上报 NUMA、PCIe、网卡、GPU/NIC 关系和采集状态，后端保存结构化摘要，前端用于节点详情、资源拓扑、算力池资源模型和运维风险展示。
+
+#### node_hardware_topology_snapshots
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 拓扑快照 ID |
+| node_id | TEXT | NOT NULL | 节点 ID |
+| status | TEXT | NOT NULL | `ok/partial/unsupported/permission_denied/command_missing/timeout/failed` |
+| summary_json | TEXT | NOT NULL DEFAULT '{}' | 结构化摘要，例如 NUMA 数、PCIe 设备数、RDMA 能力、warnings |
+| raw_json | TEXT | NOT NULL DEFAULT '{}' | 排障证据摘要，不存 token 和敏感信息 |
+| collector_version | TEXT | NULL | Agent 采集器版本 |
+| collected_at | INTEGER | NOT NULL | 采集时间 |
+| created_at | INTEGER | NOT NULL | 入库时间 |
+
+#### node_network_interfaces
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 网卡记录 ID |
+| node_id | TEXT | NOT NULL | 节点 ID |
+| name | TEXT | NOT NULL | 网卡名称 |
+| mac_address | TEXT | NULL | MAC 地址 |
+| ips_json | TEXT | NOT NULL DEFAULT '[]' | IP 列表 |
+| status | TEXT | NOT NULL | up/down/unknown |
+| speed_mbps | INTEGER | NULL | 链路速率 |
+| duplex | TEXT | NULL | 双工模式 |
+| mtu | INTEGER | NULL | MTU |
+| driver | TEXT | NULL | 驱动 |
+| pci_bus_id | TEXT | NULL | PCI Bus ID |
+| numa_node | INTEGER | NULL | 网卡所在 NUMA node |
+| rx_bytes | INTEGER | NULL | 接收字节 |
+| tx_bytes | INTEGER | NULL | 发送字节 |
+| rdma_capable | INTEGER | NOT NULL DEFAULT 0 | 是否具备 RDMA/RoCE/IB 能力 |
+| capabilities_json | TEXT | NOT NULL DEFAULT '{}' | 扩展能力摘要 |
+| collected_at | INTEGER | NOT NULL | 采集时间 |
+| updated_at | INTEGER | NOT NULL | 更新时间 |
+
+#### node_device_links
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 设备关系 ID |
+| node_id | TEXT | NOT NULL | 节点 ID |
+| source_type | TEXT | NOT NULL | 源设备类型，例如 gpu/nic/numa |
+| source_id | TEXT | NOT NULL | 源设备标识 |
+| target_type | TEXT | NOT NULL | 目标设备类型 |
+| target_id | TEXT | NOT NULL | 目标设备标识 |
+| relation_type | TEXT | NOT NULL | 关系类型，例如 same_numa/pci_distance |
+| distance_score | INTEGER | NULL | 距离评分，越小越近 |
+| status | TEXT | NOT NULL | ok/partial/unknown |
+| evidence_json | TEXT | NOT NULL DEFAULT '{}' | 关系证据摘要 |
+| collected_at | INTEGER | NOT NULL | 采集时间 |
+| updated_at | INTEGER | NOT NULL | 更新时间 |
 
 ### 5.9 node_diagnostics
 
@@ -781,7 +848,9 @@ GET /api/v1/nodes/{node_id}
 
 - 基础信息。
 - 当前资源。
-- 加速器列表。
+- 当前资源中的 `network_rx_bytes`、`network_tx_bytes`。
+- 加速器列表，包含 `pci_bus_id`、`numa_node`、`fan_speed_percent`、`power_limit_watts` 等 Phase 2 字段。
+- `hardware_topology_summary`、`network_interfaces`、`device_links`，用于展示硬件拓扑（hardware topology）采集状态、网卡画像和 GPU/NIC/NUMA 关系。
 - 诊断结果。
 - 承载服务摘要。
 - 最近事件。
@@ -1180,6 +1249,11 @@ POST /api/agent/v1/metrics
   "disk": {
     "total_bytes": 1099511627776,
     "used_bytes": 483785116221
+  },
+  "network": {
+    "rx_bytes": 123456789,
+    "tx_bytes": 234567890,
+    "primary_interface": "ens3"
   }
 }
 ```
@@ -1208,6 +1282,13 @@ POST /api/agent/v1/accelerators
       "utilization_percent": 62,
       "temperature_celsius": 72,
       "power_watts": 310,
+      "power_limit_watts": 450,
+      "fan_speed_percent": 42,
+      "energy_joules": 12345,
+      "pci_bus_id": "00000000:65:00.0",
+      "numa_node": 0,
+      "vbios_version": "95.02",
+      "compute_mode": "Default",
       "driver_version": "550.54",
       "runtime_version": "12.4"
     }
@@ -1215,7 +1296,66 @@ POST /api/agent/v1/accelerators
 }
 ```
 
-### 13.5 上报诊断结果
+### 13.5 上报硬件拓扑
+
+```http
+POST /api/agent/v1/hardware-topology
+```
+
+请求：
+
+```json
+{
+  "node_id": "node_01",
+  "status": "partial",
+  "collector_version": "0.1.0",
+  "summary": {
+    "numa_node_count": 2,
+    "pcie_device_count": 12,
+    "network_interface_count": 4,
+    "high_speed_nic_count": 1,
+    "rdma_capable": true,
+    "warnings": ["lspci 部分字段不可用"]
+  },
+  "network_interfaces": [
+    {
+      "name": "ens3",
+      "mac_address": "00:11:22:33:44:55",
+      "ips": ["10.105.0.21"],
+      "status": "up",
+      "speed_mbps": 25000,
+      "driver": "mlx5_core",
+      "pci_bus_id": "00000000:66:00.0",
+      "numa_node": 0,
+      "rx_bytes": 123456789,
+      "tx_bytes": 234567890,
+      "rdma_capable": true
+    }
+  ],
+  "device_links": [
+    {
+      "source_type": "gpu",
+      "source_id": "00000000:65:00.0",
+      "target_type": "nic",
+      "target_id": "00000000:66:00.0",
+      "relation_type": "same_numa",
+      "distance_score": 10,
+      "status": "ok"
+    }
+  ],
+  "raw": {}
+}
+```
+
+说明：
+
+- `node_hardware_topology_snapshots` 保存每次快照和采集状态。
+- `node_network_interfaces` 保存最新网卡画像。
+- `node_device_links` 保存 GPU/NIC/NUMA 等设备关系。
+- Windows 第一版只承诺基础资源、网卡基础画像和可用的 NVIDIA 指标；Linux worker 才是完整硬件拓扑采集主路径。
+- 本阶段只做展示、告警信号和调度预留，不启用基于 hardware topology 的硬调度。
+
+### 13.6 上报诊断结果
 
 ```http
 POST /api/agent/v1/diagnostics
