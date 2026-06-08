@@ -127,9 +127,9 @@ func TestListNodeAcceleratorsIncludesLatestMetrics(t *testing.T) {
 	sqlDB := newAgentReportStoreTestDB(t)
 	seedAgentReportNode(t, sqlDB)
 	stmts := []string{
-		`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, driver_version, runtime_version, created_at, updated_at) VALUES ('acc_1', 'node_1', 'nvidia_gpu', 'NVIDIA', 'RTX 4090', 0, 'GPU-1', 24576, '555.42', 'cuda-12.4', 1000, 1000)`,
-		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES ('am_old', 'acc_1', 'node_1', 30, 1024, 50, 120, 1000, 1000)`,
-		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES ('am_new', 'acc_1', 'node_1', 66.5, 4096, 72.5, 260, 2000, 2000)`,
+		`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, pci_bus_id, numa_node, vbios_version, compute_mode, mig_mode, topology_json, driver_version, runtime_version, created_at, updated_at) VALUES ('acc_1', 'node_1', 'nvidia_gpu', 'NVIDIA', 'RTX 4090', 0, 'GPU-1', 24576, '00000000:65:00.0', 1, '95.02', 'Default', 'disabled', '{"link":"pcie-x16"}', '555.42', 'cuda-12.4', 1000, 1000)`,
+		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, fan_speed_percent, power_limit_watts, energy_joules, collected_at, created_at) VALUES ('am_old', 'acc_1', 'node_1', 30, 1024, 50, 120, 30, 450, 100, 1000, 1000)`,
+		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, fan_speed_percent, power_limit_watts, energy_joules, collected_at, created_at) VALUES ('am_new', 'acc_1', 'node_1', 66.5, 4096, 72.5, 260, 42, 450, 12345, 2000, 2000)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := sqlDB.Exec(stmt); err != nil {
@@ -152,7 +152,10 @@ func TestListNodeAcceleratorsIncludesLatestMetrics(t *testing.T) {
 	if acc.MemoryTotalBytes == nil || *acc.MemoryTotalBytes != 24576 || acc.MemoryUsedBytes == nil || *acc.MemoryUsedBytes != 4096 {
 		t.Fatalf("unexpected accelerator memory: %+v", acc)
 	}
-	if acc.UtilizationPercent == nil || *acc.UtilizationPercent != 66.5 || acc.TemperatureCelsius == nil || *acc.TemperatureCelsius != 72.5 || acc.PowerWatts == nil || *acc.PowerWatts != 260 {
+	if acc.PCIBusID != "00000000:65:00.0" || acc.NUMANode == nil || *acc.NUMANode != 1 || acc.VBIOSVersion != "95.02" || acc.ComputeMode != "Default" || acc.MIGMode != "disabled" || acc.Topology["link"] != "pcie-x16" {
+		t.Fatalf("unexpected accelerator topology metadata: %+v", acc)
+	}
+	if acc.UtilizationPercent == nil || *acc.UtilizationPercent != 66.5 || acc.TemperatureCelsius == nil || *acc.TemperatureCelsius != 72.5 || acc.PowerWatts == nil || *acc.PowerWatts != 260 || acc.FanSpeedPercent == nil || *acc.FanSpeedPercent != 42 || acc.PowerLimitWatts == nil || *acc.PowerLimitWatts != 450 || acc.EnergyJoules == nil || *acc.EnergyJoules != 12345 {
 		t.Fatalf("unexpected accelerator metrics: %+v", acc)
 	}
 }

@@ -25,6 +25,18 @@ func TestNumericAndStringHelpers(t *testing.T) {
 	if got := FirstNonNil(nil, "", 7); got != 7 {
 		t.Fatalf("FirstNonNil(...) = %#v, want 7", got)
 	}
+	if got := OptionalInt64Value(json.Number("9")); got == nil || *got != 9 {
+		t.Fatalf("OptionalInt64Value(...) = %#v, want 9", got)
+	}
+	if got := OptionalInt64Value("N/A"); got != nil {
+		t.Fatalf("OptionalInt64Value(N/A) = %#v, want nil", got)
+	}
+	if got := OptionalFloat64Value("42.5"); got == nil || *got != 42.5 {
+		t.Fatalf("OptionalFloat64Value(...) = %#v, want 42.5", got)
+	}
+	if got := OptionalFloat64Value(""); got != nil {
+		t.Fatalf("OptionalFloat64Value(empty) = %#v, want nil", got)
+	}
 }
 
 func TestPercentAndAverageHelpers(t *testing.T) {

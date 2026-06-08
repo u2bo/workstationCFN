@@ -60,6 +60,35 @@ func TestSummarizeNetworkCountersSkipsLoopback(t *testing.T) {
 	}
 }
 
+func TestParseNvidiaSmiIncludesTopologyAndEnergyFields(t *testing.T) {
+	raw := "0, GPU-1, NVIDIA RTX 4090, 00000000:65:00.0, 24576, 4096, 68, 72, 260, 450, 42, 555.42, 95.02, Default"
+	items := parseNvidiaSmiCSV(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one NVIDIA GPU, got %+v", items)
+	}
+	item := items[0]
+	if item["pci_bus_id"] != "00000000:65:00.0" || item["fan_speed_percent"].(float64) != 42 || item["power_limit_watts"].(float64) != 450 {
+		t.Fatalf("extended topology/energy fields missing: %+v", item)
+	}
+	if item["driver_version"] != "555.42" || item["vbios_version"] != "95.02" || item["compute_mode"] != "Default" {
+		t.Fatalf("unexpected NVIDIA metadata: %+v", item)
+	}
+}
+
+func TestParseNvidiaSmiOmitsUnsupportedOptionalEnergyFields(t *testing.T) {
+	raw := "0, GPU-1, NVIDIA RTX 4090, 00000000:65:00.0, 24576, 4096, 68, 72, 260, N/A, N/A, 555.42, 95.02, Default"
+	items := parseNvidiaSmiCSV(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one NVIDIA GPU, got %+v", items)
+	}
+	if _, ok := items[0]["power_limit_watts"]; ok {
+		t.Fatalf("unsupported power_limit_watts should be omitted: %+v", items[0])
+	}
+	if _, ok := items[0]["fan_speed_percent"]; ok {
+		t.Fatalf("unsupported fan_speed_percent should be omitted: %+v", items[0])
+	}
+}
+
 func TestParseAscendNPUInfo(t *testing.T) {
 	raw := `
 | NPU     Name        Health   Power(W) Temp(C) HBM-Usage(MB) AICore(%) |

@@ -138,12 +138,96 @@ func IntValue(value any) int64 {
 	}
 }
 
+func OptionalInt64Value(value any) *int64 {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case int:
+		result := int64(v)
+		return &result
+	case int64:
+		result := v
+		return &result
+	case float64:
+		result := int64(v)
+		return &result
+	case json.Number:
+		result, err := v.Int64()
+		if err != nil {
+			return nil
+		}
+		return &result
+	case string:
+		text := strings.TrimSpace(v)
+		if text == "" {
+			return nil
+		}
+		result, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return nil
+		}
+		return &result
+	default:
+		text := strings.TrimSpace(fmt.Sprint(value))
+		if text == "" {
+			return nil
+		}
+		result, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return nil
+		}
+		return &result
+	}
+}
+
 func NumberValue(value any) float64 {
 	if f, ok := ToFloat(value); ok {
 		return f
 	}
 	parsed, _ := strconv.ParseFloat(fmt.Sprint(value), 64)
 	return parsed
+}
+
+func OptionalFloat64Value(value any) *float64 {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case float64:
+		result := v
+		return &result
+	case int64:
+		result := float64(v)
+		return &result
+	case int:
+		result := float64(v)
+		return &result
+	case json.Number:
+		result, err := v.Float64()
+		if err != nil {
+			return nil
+		}
+		return &result
+	case string:
+		text := strings.TrimSpace(v)
+		if text == "" {
+			return nil
+		}
+		result, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return nil
+		}
+		return &result
+	default:
+		text := strings.TrimSpace(fmt.Sprint(value))
+		if text == "" {
+			return nil
+		}
+		result, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return nil
+		}
+		return &result
+	}
 }
 
 func StringValue(value any) string {

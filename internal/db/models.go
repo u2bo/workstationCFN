@@ -17,6 +17,12 @@ type Accelerator struct {
 	DeviceIndex      sql.NullInt64  `db:"device_index" json:"device_index"`
 	Uuid             sql.NullString `db:"uuid" json:"uuid"`
 	MemoryTotalBytes sql.NullInt64  `db:"memory_total_bytes" json:"memory_total_bytes"`
+	PciBusID         sql.NullString `db:"pci_bus_id" json:"pci_bus_id"`
+	NumaNode         sql.NullInt64  `db:"numa_node" json:"numa_node"`
+	VbiosVersion     sql.NullString `db:"vbios_version" json:"vbios_version"`
+	ComputeMode      sql.NullString `db:"compute_mode" json:"compute_mode"`
+	MigMode          sql.NullString `db:"mig_mode" json:"mig_mode"`
+	TopologyJson     string         `db:"topology_json" json:"topology_json"`
 	DriverVersion    sql.NullString `db:"driver_version" json:"driver_version"`
 	RuntimeVersion   sql.NullString `db:"runtime_version" json:"runtime_version"`
 	CreatedAt        int64          `db:"created_at" json:"created_at"`
@@ -31,6 +37,9 @@ type AcceleratorMetric struct {
 	MemoryUsedBytes    sql.NullInt64   `db:"memory_used_bytes" json:"memory_used_bytes"`
 	TemperatureCelsius sql.NullFloat64 `db:"temperature_celsius" json:"temperature_celsius"`
 	PowerWatts         sql.NullFloat64 `db:"power_watts" json:"power_watts"`
+	FanSpeedPercent    sql.NullFloat64 `db:"fan_speed_percent" json:"fan_speed_percent"`
+	PowerLimitWatts    sql.NullFloat64 `db:"power_limit_watts" json:"power_limit_watts"`
+	EnergyJoules       sql.NullFloat64 `db:"energy_joules" json:"energy_joules"`
 	CollectedAt        int64           `db:"collected_at" json:"collected_at"`
 	CreatedAt          int64           `db:"created_at" json:"created_at"`
 }

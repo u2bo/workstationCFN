@@ -135,12 +135,21 @@ func (a *app) recordAgentAccelerators(ctx context.Context, req servernodes.Agent
 			DeviceIndex:        intValue(acc["device_index"]),
 			UUID:               stringValue(acc["uuid"]),
 			MemoryTotalBytes:   intValue(acc["memory_total_bytes"]),
+			PCIBusID:           stringValue(acc["pci_bus_id"]),
+			NUMANode:           optionalInt64Value(acc["numa_node"]),
+			VBIOSVersion:       stringValue(acc["vbios_version"]),
+			ComputeMode:        stringValue(acc["compute_mode"]),
+			MIGMode:            stringValue(acc["mig_mode"]),
+			TopologyJSON:       mustJSON(firstNonNil(acc["topology"], map[string]any{})),
 			DriverVersion:      stringValue(acc["driver_version"]),
 			RuntimeVersion:     stringValue(acc["runtime_version"]),
 			UtilizationPercent: numberValue(acc["utilization_percent"]),
 			MemoryUsedBytes:    intValue(acc["memory_used_bytes"]),
 			TemperatureCelsius: numberValue(acc["temperature_celsius"]),
 			PowerWatts:         numberValue(acc["power_watts"]),
+			FanSpeedPercent:    optionalFloat64Value(acc["fan_speed_percent"]),
+			PowerLimitWatts:    optionalFloat64Value(acc["power_limit_watts"]),
+			EnergyJoules:       optionalFloat64Value(acc["energy_joules"]),
 		})
 	}
 	return servernodes.RecordAgentAccelerators(a.sqlDB, servernodes.AgentAcceleratorReport{

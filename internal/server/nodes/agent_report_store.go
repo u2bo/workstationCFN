@@ -49,12 +49,21 @@ type AgentAccelerator struct {
 	DeviceIndex        int64
 	UUID               string
 	MemoryTotalBytes   int64
+	PCIBusID           string
+	NUMANode           *int64
+	VBIOSVersion       string
+	ComputeMode        string
+	MIGMode            string
+	TopologyJSON       string
 	DriverVersion      string
 	RuntimeVersion     string
 	UtilizationPercent float64
 	MemoryUsedBytes    int64
 	TemperatureCelsius float64
 	PowerWatts         float64
+	FanSpeedPercent    *float64
+	PowerLimitWatts    *float64
+	EnergyJoules       *float64
 }
 
 type AgentDiagnosticReport struct {
@@ -168,7 +177,8 @@ func RecordAgentAccelerators(sqlDB *sql.DB, req AgentAcceleratorReport) error {
 		if uuid == "" {
 			uuid = fmt.Sprintf("%s-%v", req.NodeID, accelerator.DeviceIndex)
 		}
-		if _, err := sqlDB.Exec(`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, driver_version, runtime_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, uuid) DO UPDATE SET type=excluded.type, vendor=excluded.vendor, model=excluded.model, device_index=excluded.device_index, memory_total_bytes=excluded.memory_total_bytes, driver_version=excluded.driver_version, runtime_version=excluded.runtime_version, updated_at=excluded.updated_at`,
+		topologyJSON := firstNonEmpty(strings.TrimSpace(accelerator.TopologyJSON), "{}")
+		if _, err := sqlDB.Exec(`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, pci_bus_id, numa_node, vbios_version, compute_mode, mig_mode, topology_json, driver_version, runtime_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(node_id, uuid) DO UPDATE SET type=excluded.type, vendor=excluded.vendor, model=excluded.model, device_index=excluded.device_index, memory_total_bytes=excluded.memory_total_bytes, pci_bus_id=excluded.pci_bus_id, numa_node=excluded.numa_node, vbios_version=excluded.vbios_version, compute_mode=excluded.compute_mode, mig_mode=excluded.mig_mode, topology_json=excluded.topology_json, driver_version=excluded.driver_version, runtime_version=excluded.runtime_version, updated_at=excluded.updated_at`,
 			accelerator.AcceleratorID,
 			req.NodeID,
 			accelerator.Type,
@@ -177,6 +187,12 @@ func RecordAgentAccelerators(sqlDB *sql.DB, req AgentAcceleratorReport) error {
 			accelerator.DeviceIndex,
 			uuid,
 			accelerator.MemoryTotalBytes,
+			accelerator.PCIBusID,
+			int64PtrValue(accelerator.NUMANode),
+			accelerator.VBIOSVersion,
+			accelerator.ComputeMode,
+			accelerator.MIGMode,
+			topologyJSON,
 			accelerator.DriverVersion,
 			accelerator.RuntimeVersion,
 			req.CollectedAtMs,
@@ -188,7 +204,7 @@ func RecordAgentAccelerators(sqlDB *sql.DB, req AgentAcceleratorReport) error {
 		if err := sqlDB.QueryRow(`SELECT id FROM accelerators WHERE node_id = ? AND uuid = ?`, req.NodeID, uuid).Scan(&storedID); err != nil {
 			return err
 		}
-		if _, err := sqlDB.Exec(`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := sqlDB.Exec(`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, fan_speed_percent, power_limit_watts, energy_joules, collected_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			accelerator.MetricID,
 			storedID,
 			req.NodeID,
@@ -196,6 +212,9 @@ func RecordAgentAccelerators(sqlDB *sql.DB, req AgentAcceleratorReport) error {
 			accelerator.MemoryUsedBytes,
 			accelerator.TemperatureCelsius,
 			accelerator.PowerWatts,
+			float64PtrValue(accelerator.FanSpeedPercent),
+			float64PtrValue(accelerator.PowerLimitWatts),
+			float64PtrValue(accelerator.EnergyJoules),
 			req.CollectedAtMs,
 			req.CollectedAtMs,
 		); err != nil {

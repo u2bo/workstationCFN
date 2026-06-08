@@ -18,6 +18,15 @@ type NodeAcceleratorRecord struct {
 	UtilizationPercent *float64
 	TemperatureCelsius *float64
 	PowerWatts         *float64
+	PCIBusID           string
+	NUMANode           *int64
+	VBIOSVersion       string
+	ComputeMode        string
+	MIGMode            string
+	Topology           map[string]any
+	FanSpeedPercent    *float64
+	PowerLimitWatts    *float64
+	EnergyJoules       *float64
 	DriverVersion      string
 	RuntimeVersion     string
 }
@@ -228,7 +237,7 @@ func NodeRoleByID(sqlDB *sql.DB, nodeID string) (string, bool, error) {
 }
 
 func ListNodeAccelerators(sqlDB *sql.DB, nodeID string) ([]NodeAcceleratorRecord, error) {
-	rows, err := sqlDB.Query(`SELECT a.id, a.type, a.vendor, a.model, a.device_index, a.uuid, a.memory_total_bytes, a.driver_version, a.runtime_version, am.utilization_percent, am.memory_used_bytes, am.temperature_celsius, am.power_watts FROM accelerators a LEFT JOIN accelerator_metrics am ON am.id = (SELECT id FROM accelerator_metrics WHERE accelerator_id=a.id ORDER BY collected_at DESC LIMIT 1) WHERE a.node_id=? ORDER BY a.device_index`, nodeID)
+	rows, err := sqlDB.Query(`SELECT a.id, a.type, a.vendor, a.model, a.device_index, a.uuid, a.memory_total_bytes, a.pci_bus_id, a.numa_node, a.vbios_version, a.compute_mode, a.mig_mode, a.topology_json, a.driver_version, a.runtime_version, am.utilization_percent, am.memory_used_bytes, am.temperature_celsius, am.power_watts, am.fan_speed_percent, am.power_limit_watts, am.energy_joules FROM accelerators a LEFT JOIN accelerator_metrics am ON am.id = (SELECT id FROM accelerator_metrics WHERE accelerator_id=a.id ORDER BY collected_at DESC LIMIT 1) WHERE a.node_id=? ORDER BY a.device_index`, nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -236,9 +245,9 @@ func ListNodeAccelerators(sqlDB *sql.DB, nodeID string) ([]NodeAcceleratorRecord
 	items := []NodeAcceleratorRecord{}
 	for rows.Next() {
 		var item NodeAcceleratorRecord
-		var vendor, model, uuid, driver, runtime sql.NullString
-		var deviceIndex, memoryTotal, memoryUsed sql.NullInt64
-		var utilization, temperature, power sql.NullFloat64
+		var vendor, model, uuid, pciBusID, vbiosVersion, computeMode, migMode, topologyJSON, driver, runtime sql.NullString
+		var deviceIndex, memoryTotal, numaNode, memoryUsed sql.NullInt64
+		var utilization, temperature, power, fanSpeed, powerLimit, energy sql.NullFloat64
 		if err := rows.Scan(
 			&item.ID,
 			&item.Type,
@@ -247,12 +256,21 @@ func ListNodeAccelerators(sqlDB *sql.DB, nodeID string) ([]NodeAcceleratorRecord
 			&deviceIndex,
 			&uuid,
 			&memoryTotal,
+			&pciBusID,
+			&numaNode,
+			&vbiosVersion,
+			&computeMode,
+			&migMode,
+			&topologyJSON,
 			&driver,
 			&runtime,
 			&utilization,
 			&memoryUsed,
 			&temperature,
 			&power,
+			&fanSpeed,
+			&powerLimit,
+			&energy,
 		); err != nil {
 			return nil, err
 		}
@@ -261,10 +279,24 @@ func ListNodeAccelerators(sqlDB *sql.DB, nodeID string) ([]NodeAcceleratorRecord
 		item.DeviceIndex = nullableInt64Ptr(deviceIndex)
 		item.UUID = nullString(uuid)
 		item.MemoryTotalBytes = nullableInt64Ptr(memoryTotal)
+		item.PCIBusID = nullString(pciBusID)
+		item.NUMANode = nullableInt64Ptr(numaNode)
+		item.VBIOSVersion = nullString(vbiosVersion)
+		item.ComputeMode = nullString(computeMode)
+		item.MIGMode = nullString(migMode)
+		item.Topology = map[string]any{}
+		if topologyJSON.Valid && strings.TrimSpace(topologyJSON.String) != "" {
+			if err := json.Unmarshal([]byte(topologyJSON.String), &item.Topology); err != nil {
+				return nil, err
+			}
+		}
 		item.MemoryUsedBytes = nullableInt64Ptr(memoryUsed)
 		item.UtilizationPercent = nullableFloat64Ptr(utilization)
 		item.TemperatureCelsius = nullableFloat64Ptr(temperature)
 		item.PowerWatts = nullableFloat64Ptr(power)
+		item.FanSpeedPercent = nullableFloat64Ptr(fanSpeed)
+		item.PowerLimitWatts = nullableFloat64Ptr(powerLimit)
+		item.EnergyJoules = nullableFloat64Ptr(energy)
 		item.DriverVersion = nullString(driver)
 		item.RuntimeVersion = nullString(runtime)
 		items = append(items, item)

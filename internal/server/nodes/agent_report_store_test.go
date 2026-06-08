@@ -154,12 +154,21 @@ func TestRecordAgentAcceleratorsUpsertsDevicesAndRecordsMetrics(t *testing.T) {
 				Model:              "RTX 4090",
 				DeviceIndex:        0,
 				MemoryTotalBytes:   24000,
+				PCIBusID:           "00000000:65:00.0",
+				NUMANode:           int64PtrAgentReport(1),
+				VBIOSVersion:       "95.02",
+				ComputeMode:        "Default",
+				MIGMode:            "disabled",
+				TopologyJSON:       `{"link":"pcie-x16"}`,
 				DriverVersion:      "555.42",
 				RuntimeVersion:     "cuda-12.4",
 				UtilizationPercent: 61.5,
 				MemoryUsedBytes:    12000,
 				TemperatureCelsius: 66.5,
 				PowerWatts:         320,
+				FanSpeedPercent:    float64PtrAgentReport(42),
+				PowerLimitWatts:    float64PtrAgentReport(450),
+				EnergyJoules:       float64PtrAgentReport(12345),
 			},
 		},
 	})
@@ -172,18 +181,30 @@ func TestRecordAgentAcceleratorsUpsertsDevicesAndRecordsMetrics(t *testing.T) {
 		UUID             string
 		Model            string
 		MemoryTotalBytes int64
+		PCIBusID         string
+		NUMANode         int64
+		VBIOSVersion     string
+		ComputeMode      string
+		MIGMode          string
+		TopologyJSON     string
 		UpdatedAt        int64
 	}
-	if err := sqlDB.QueryRow(`SELECT id, uuid, model, memory_total_bytes, updated_at FROM accelerators WHERE node_id='node_1'`).Scan(
+	if err := sqlDB.QueryRow(`SELECT id, uuid, model, memory_total_bytes, pci_bus_id, numa_node, vbios_version, compute_mode, mig_mode, topology_json, updated_at FROM accelerators WHERE node_id='node_1'`).Scan(
 		&accelerator.ID,
 		&accelerator.UUID,
 		&accelerator.Model,
 		&accelerator.MemoryTotalBytes,
+		&accelerator.PCIBusID,
+		&accelerator.NUMANode,
+		&accelerator.VBIOSVersion,
+		&accelerator.ComputeMode,
+		&accelerator.MIGMode,
+		&accelerator.TopologyJSON,
 		&accelerator.UpdatedAt,
 	); err != nil {
 		t.Fatalf("query accelerator: %v", err)
 	}
-	if accelerator.ID != "acc_1" || accelerator.UUID != "node_1-0" || accelerator.Model != "RTX 4090" || accelerator.MemoryTotalBytes != 24000 || accelerator.UpdatedAt != 5000 {
+	if accelerator.ID != "acc_1" || accelerator.UUID != "node_1-0" || accelerator.Model != "RTX 4090" || accelerator.MemoryTotalBytes != 24000 || accelerator.PCIBusID != "00000000:65:00.0" || accelerator.NUMANode != 1 || accelerator.VBIOSVersion != "95.02" || accelerator.ComputeMode != "Default" || accelerator.MIGMode != "disabled" || accelerator.TopologyJSON != `{"link":"pcie-x16"}` || accelerator.UpdatedAt != 5000 {
 		t.Fatalf("unexpected accelerator: %+v", accelerator)
 	}
 
@@ -193,21 +214,27 @@ func TestRecordAgentAcceleratorsUpsertsDevicesAndRecordsMetrics(t *testing.T) {
 		MemoryUsedBytes    int64
 		TemperatureCelsius float64
 		PowerWatts         float64
+		FanSpeedPercent    float64
+		PowerLimitWatts    float64
+		EnergyJoules       float64
 		CollectedAt        int64
 	}
 	if err := sqlDB.QueryRow(`
-SELECT accelerator_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at
+SELECT accelerator_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, fan_speed_percent, power_limit_watts, energy_joules, collected_at
 FROM accelerator_metrics WHERE id='amet_1'`).Scan(
 		&metric.AcceleratorID,
 		&metric.UtilizationPercent,
 		&metric.MemoryUsedBytes,
 		&metric.TemperatureCelsius,
 		&metric.PowerWatts,
+		&metric.FanSpeedPercent,
+		&metric.PowerLimitWatts,
+		&metric.EnergyJoules,
 		&metric.CollectedAt,
 	); err != nil {
 		t.Fatalf("query accelerator metric: %v", err)
 	}
-	if metric.AcceleratorID != "acc_1" || metric.UtilizationPercent != 61.5 || metric.MemoryUsedBytes != 12000 || metric.TemperatureCelsius != 66.5 || metric.PowerWatts != 320 || metric.CollectedAt != 5000 {
+	if metric.AcceleratorID != "acc_1" || metric.UtilizationPercent != 61.5 || metric.MemoryUsedBytes != 12000 || metric.TemperatureCelsius != 66.5 || metric.PowerWatts != 320 || metric.FanSpeedPercent != 42 || metric.PowerLimitWatts != 450 || metric.EnergyJoules != 12345 || metric.CollectedAt != 5000 {
 		t.Fatalf("unexpected accelerator metric: %+v", metric)
 	}
 }
@@ -324,6 +351,12 @@ func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
   device_index INTEGER,
   uuid TEXT,
   memory_total_bytes INTEGER,
+  pci_bus_id TEXT,
+  numa_node INTEGER,
+  vbios_version TEXT,
+  compute_mode TEXT,
+  mig_mode TEXT,
+  topology_json TEXT NOT NULL DEFAULT '{}',
   driver_version TEXT,
   runtime_version TEXT,
   created_at INTEGER NOT NULL,
@@ -339,6 +372,9 @@ func newAgentReportStoreTestDB(t *testing.T) *sql.DB {
   memory_used_bytes INTEGER,
   temperature_celsius REAL,
   power_watts REAL,
+  fan_speed_percent REAL,
+  power_limit_watts REAL,
+  energy_joules REAL,
   collected_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 )`,
@@ -373,4 +409,12 @@ INSERT INTO nodes (
 ) VALUES ('node_1', 'old', 'old', '10.1.1.10', 'linux', '', 'amd64', 'cpu', 'worker', 'offline', '{}', '', 0, '0.1.0', 0, 'hash', 1000, 1000, 'active', 1000, 1000)`); err != nil {
 		t.Fatalf("seed node: %v", err)
 	}
+}
+
+func int64PtrAgentReport(value int64) *int64 {
+	return &value
+}
+
+func float64PtrAgentReport(value float64) *float64 {
+	return &value
 }

@@ -145,9 +145,18 @@ export interface NodeAccelerator {
   uuid?: string;
   memory_total_bytes?: number;
   memory_used_bytes?: number;
+  pci_bus_id?: string;
+  numa_node?: number;
+  vbios_version?: string;
+  compute_mode?: string;
+  mig_mode?: string;
+  topology?: Record<string, unknown>;
   utilization_percent?: number;
   temperature_celsius?: number;
   power_watts?: number;
+  fan_speed_percent?: number;
+  power_limit_watts?: number;
+  energy_joules?: number;
   driver_version?: string;
   runtime_version?: string;
 }
