@@ -51,6 +51,7 @@ status: draft
 | PlatformInstallation | Docker 首次安装初始化状态 |
 | PlatformServerConfig | 控制台运行配置和待重启配置 |
 | PlatformPreflightReport | 安装/运维预检报告 |
+| ComputePool | 算力池、准入规则和异构资源映射 |
 
 ## 4. 枚举定义
 
@@ -124,6 +125,20 @@ status: draft
 | `warning` | 警告 |
 | `error` | 错误 |
 | `critical` | 严重 |
+
+### 4.8 PoolAdmissionReason
+
+算力池准入失败时返回结构化原因码。任务创建、服务部署前检查和服务创建必须使用同一套原因码。
+
+| 值 | 说明 |
+|---|---|
+| `POOL_NOT_FOUND` | 指定算力池不存在 |
+| `POOL_DISABLED` | 算力池已禁用或状态不可用 |
+| `POOL_NOT_SCHEDULABLE` | 算力池已关闭调度 |
+| `POOL_IN_MAINTENANCE` | 当前处于维护窗口 |
+| `TASK_TYPE_NOT_ALLOWED` | 当前任务或服务类型不在算力池允许列表内 |
+| `DEFAULT_QUEUE_UNAVAILABLE` | 算力池绑定的默认队列不存在、禁用或暂停接收任务 |
+| `INSUFFICIENT_RESOURCE` | 算力池资源不足，无法满足本次提交 |
 
 ## 5. 数据表草案
 
@@ -481,6 +496,36 @@ Docker 首次安装状态表。每个控制台实例只保留一条 `id = platfo
 | config_snapshot_json | TEXT | NOT NULL | 当时配置快照 |
 | created_at | INTEGER | NOT NULL | 创建时间 |
 | created_by | TEXT | NULL | 触发人 |
+
+### 5.19 compute_pools
+
+算力池表。算力池负责把节点集合、准入规则、默认队列和异构资源映射统一到一个产品对象中。`resource_model` 不落库，不作为第二事实来源；后端从节点、指标、加速器、队列和预留数据实时聚合后返回。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 算力池 ID |
+| name | TEXT | NOT NULL | 算力池名称 |
+| description | TEXT | NULL | 描述 |
+| pool_type | TEXT | NOT NULL | `cpu/gpu/npu/mixed/general` |
+| status | TEXT | NOT NULL | `active/disabled/maintenance` |
+| max_active_tasks | INTEGER | NULL | 最大并发任务数，NULL 表示不限制 |
+| labels_json | TEXT | NOT NULL DEFAULT '{}' | 池标签 |
+| schedulable | INTEGER | NOT NULL DEFAULT 1 | 是否允许调度，`0/1` |
+| maintenance_enabled | INTEGER | NOT NULL DEFAULT 0 | 是否启用维护窗口，`0/1` |
+| maintenance_starts_at | TEXT | NULL | 维护开始时间，RFC3339 文本 |
+| maintenance_ends_at | TEXT | NULL | 维护结束时间，RFC3339 文本 |
+| allowed_task_types_json | TEXT | NOT NULL DEFAULT '[]' | 允许的任务/服务类型数组；空数组表示不限制 |
+| default_queue_id | TEXT | NULL | 默认队列 ID，用于任务提交自动关联队列 |
+| admission_rules_json | TEXT | NOT NULL DEFAULT '{}' | 预留扩展规则，MVP 不做复杂表达式 |
+| resource_mapping_json | TEXT | NOT NULL DEFAULT '{}' | 异构资源映射，如 `gpu_runtime_resource_name=nvidia.com/gpu` |
+| created_by | TEXT | NULL | 创建人 |
+| created_at | INTEGER | NOT NULL | 创建时间，Unix 毫秒 |
+| updated_at | INTEGER | NOT NULL | 更新时间，Unix 毫秒 |
+
+建议索引：
+
+- `idx_compute_pools_admission(status, schedulable, maintenance_enabled)`
+- `idx_compute_pools_default_queue(default_queue_id)`
 
 ## 6. API 通用约定
 
@@ -1245,6 +1290,13 @@ data: {"service_id":"svc_01","status":"running","health_status":"passing"}
 | `SERVICE_HEALTHCHECK_FAILED` | 服务健康检查失败 |
 | `KUBE_API_UNAVAILABLE` | Kubernetes API 不可用 |
 | `TASK_FAILED` | 异步任务失败 |
+| `POOL_NOT_FOUND` | 指定算力池不存在 |
+| `POOL_DISABLED` | 算力池已禁用或状态不可用 |
+| `POOL_NOT_SCHEDULABLE` | 算力池已关闭调度 |
+| `POOL_IN_MAINTENANCE` | 当前处于算力池维护窗口 |
+| `TASK_TYPE_NOT_ALLOWED` | 任务或服务类型不在算力池允许范围内 |
+| `DEFAULT_QUEUE_UNAVAILABLE` | 算力池默认队列不可用 |
+| `INSUFFICIENT_RESOURCE` | 算力池资源不足 |
 
 ## 16. MVP 查询与 sqlc 文件建议
 
@@ -1443,7 +1495,119 @@ GET /api/v1/platform/server-components
 | `platform.server.view` | 查看服务状态、配置、组件和预检报告 |
 | `platform.server.manage` | 修改可编辑配置，触发手动预检 |
 
-## 19. 待确认问题
+## 19. Compute Pool API
+
+本节接口支撑“算力池化”页面、任务创建和服务部署向导。所有任务/服务提交前必须调用同一套算力池准入判断，不能只在前端禁用选项。
+
+### 19.1 查询算力池列表
+
+```http
+GET /api/v1/compute-pools
+```
+
+响应中的每个算力池包含基础字段、准入结果和统一资源模型：
+
+```json
+{
+  "data": [
+    {
+      "id": "cpool_gpu",
+      "name": "GPU Pool",
+      "pool_type": "gpu",
+      "status": "active",
+      "schedulable": true,
+      "maintenance_enabled": false,
+      "maintenance_starts_at": null,
+      "maintenance_ends_at": null,
+      "allowed_task_types": ["llm_batch", "embedding_batch"],
+      "default_queue_id": "cqueue_default",
+      "admission_rules": {},
+      "resource_mapping": {
+        "gpu_runtime_resource_name": "nvidia.com/gpu"
+      },
+      "admission_status": {
+        "allowed": true,
+        "message": "算力池可调度",
+        "default_queue_id": "cqueue_default",
+        "allowed_task_types": ["llm_batch", "embedding_batch"]
+      },
+      "resource_model": {
+        "cpu_milli": 32000,
+        "cpu_milli_known": true,
+        "memory_bytes": 137438953472,
+        "disk_bytes": 1099511627776,
+        "gpu_count": 2,
+        "gpu_memory_bytes": 51539607552,
+        "npu_count": 0,
+        "accelerators": [
+          {
+            "type": "gpu",
+            "vendor": "nvidia",
+            "model": "RTX 4090",
+            "count": 2,
+            "memory_bytes": 51539607552,
+            "runtime_resource_name": "nvidia.com/gpu",
+            "source": "agent"
+          }
+        ],
+        "runtime_resources": {
+          "nvidia.com/gpu": 2
+        }
+      }
+    }
+  ]
+}
+```
+
+### 19.2 创建或更新算力池
+
+```http
+POST /api/v1/compute-pools
+PATCH /api/v1/compute-pools/{pool_id}
+```
+
+请求字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| name | 是 | 算力池名称 |
+| description | 否 | 描述 |
+| pool_type | 是 | `cpu/gpu/npu/mixed/general` |
+| status | 是 | `active/disabled/maintenance` |
+| max_active_tasks | 否 | 最大并发任务数 |
+| labels | 否 | 标签对象 |
+| schedulable | 否 | 是否允许调度，默认 true |
+| maintenance_enabled | 否 | 是否启用维护窗口 |
+| maintenance_starts_at | 否 | 维护开始时间，RFC3339 |
+| maintenance_ends_at | 否 | 维护结束时间，RFC3339 |
+| allowed_task_types | 否 | 允许任务类型数组，空数组表示不限制 |
+| default_queue_id | 否 | 默认队列 ID |
+| admission_rules | 否 | 扩展规则对象，MVP 只保存不解释复杂表达式 |
+| resource_mapping | 否 | 异构资源映射对象 |
+
+### 19.3 算力池准入响应
+
+`admission_status` 是后端派生字段，不由前端提交。维护窗口、禁用状态、不可调度状态、任务类型限制和默认队列可用性都会进入同一个结果：
+
+```json
+{
+  "allowed": false,
+  "reason_code": "POOL_IN_MAINTENANCE",
+  "message": "算力池处于维护窗口",
+  "maintenance_ends_at": "2026-06-08T22:00:00+08:00",
+  "default_queue_id": "cqueue_default",
+  "allowed_task_types": ["llm_batch"]
+}
+```
+
+### 19.4 任务与服务提交的准入约束
+
+- `POST /api/v1/compute-tasks/validate`、`POST /api/v1/compute-tasks`、`POST /api/v1/services/deploy/validate`、`POST /api/v1/services` 必须复用算力池准入判断。
+- 被阻断时返回 `409 Conflict` 或校验响应中的 `valid=false`，错误码使用 `PoolAdmissionReason`。
+- 服务部署前检查需要把准入失败写入 `pool_admission`，前端展示禁用原因，不允许用户误选。
+- 任务提交时若算力池设置了可用默认队列，应自动关联 `default_queue_id`；默认队列不可用时返回 `DEFAULT_QUEUE_UNAVAILABLE`。
+
+## 20. 待确认问题
 
 1. Embedding/Rerank 自维护服务镜像的最终仓库名。
 

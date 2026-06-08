@@ -61,6 +61,7 @@ interface TopologyFlowNodeData extends Record<string, unknown> {
   status?: string;
   metrics: string[];
   tone?: string;
+  tooltip?: string;
   objectKind?: TopologyKind;
   objectId?: string;
   onOpen?: (kind: TopologyKind, id: string) => void;
@@ -178,7 +179,31 @@ function nodeGPUCount(node: ResourceTopologyNode) {
   return numeric(node.accelerator_summary?.gpu_count) || numeric(node.accelerator_summary?.count);
 }
 
+const poolAdmissionMaintenanceCode = "POOL_IN_MAINTENANCE";
+const poolAdmissionNotSchedulableCode = "POOL_NOT_SCHEDULABLE";
+
+function poolAllowedTaskText(pool: ComputePool) {
+  const count = pool.allowed_task_types?.length || 0;
+  return count > 0 ? `${count} 类任务` : "全部任务";
+}
+
+function poolTopologySubtitle(group: DiagramPoolGroup) {
+  const defaultQueue = group.pool.default_queue_id ? `默认队列 ${group.pool.default_queue_id}` : "未绑定默认队列";
+  return `${group.nodes.length} 台工作站 · ${group.gpuCount} GPU · ${defaultQueue} · ${poolAllowedTaskText(group.pool)}`;
+}
+
 function topologyPoolTone(group: DiagramPoolGroup) {
+  if (!group.pool.resource_model) return { text: "资源模型未知", tone: "disabled" };
+  if (group.pool.admission_status && !group.pool.admission_status.allowed) {
+    if (group.pool.admission_status.reason_code === poolAdmissionMaintenanceCode) {
+      return { text: group.pool.admission_status.message || "维护窗口中", tone: "warning" };
+    }
+    if (group.pool.admission_status.reason_code === poolAdmissionNotSchedulableCode) {
+      return { text: group.pool.admission_status.message || "关闭调度", tone: "danger" };
+    }
+    return { text: group.pool.admission_status.reason_code || "准入失败", tone: "danger" };
+  }
+  if (group.pool.admission_status?.allowed) return { text: `可调度 ${numeric(group.pool.schedulable_node_count)} 台`, tone: "online" };
   const poolStatus = normalize(group.pool.status);
   if (["disabled", "paused", "isolated", "unavailable"].includes(poolStatus)) return { text: "不可调度", tone: "disabled" };
   if (group.alertCount > 0) return { text: `告警 ${group.alertCount} 个`, tone: "danger" };
@@ -229,7 +254,7 @@ function topologyFlowPosition(id: string, fallback: { x: number; y: number }, st
 
 function TopologyFlowNodeCard({ data }: NodeProps<TopologyFlowNode>) {
   const clickable = data.objectKind && data.objectId && data.onOpen;
-  return (
+  const card = (
     <div className={`topology-flow-node topology-flow-node-${data.kind} topology-flow-node-${data.tone || "normal"}`}>
       <Handle type="target" position={Position.Left} className="topology-flow-handle topology-flow-handle-target" isConnectable={false} />
       <Handle type="source" position={Position.Right} className="topology-flow-handle topology-flow-handle-source" isConnectable={false} />
@@ -251,6 +276,7 @@ function TopologyFlowNodeCard({ data }: NodeProps<TopologyFlowNode>) {
       </div>
     </div>
   );
+  return data.tooltip ? <Tooltip title={data.tooltip}>{card}</Tooltip> : card;
 }
 
 function isTopologyObjectSelected(kind: TopologyFlowNodeKind, objectKind: TopologyKind | undefined, objectId: string | undefined, selectedTopologyIDs: Set<string>) {
@@ -320,9 +346,10 @@ function buildTopologyFlow(
       data: {
         kind: "pool",
         title: poolTitle(group.pool),
-        subtitle: `${group.nodes.length} 台工作站 · ${group.gpuCount} GPU`,
+        subtitle: poolTopologySubtitle(group),
         status: group.pool.status,
         tone: tone.tone,
+        tooltip: group.pool.admission_status?.message,
         objectKind: poolObjectKind,
         objectId: poolObjectId,
         onOpen,
@@ -498,7 +525,7 @@ export function ResourceTopologyPage({ navigate }: { navigate: (next: string) =>
         const offlineNodeCount = nodes.filter(isNodeAbnormal).length;
         const runningTaskCount = tasks.filter((task) => normalize(task.status) === "running").length;
         const queuedTaskCount = tasks.filter((task) => ["queued", "scheduling", "blocked"].includes(normalize(task.status))).length;
-        const gpuCount = numeric(pool.total_gpu_count) || nodes.reduce((total, node) => total + nodeGPUCount(node), 0);
+        const gpuCount = numeric(pool.resource_model?.gpu_count) || numeric(pool.total_gpu_count) || nodes.reduce((total, node) => total + nodeGPUCount(node), 0);
         const reservedGPUCount = numeric(pool.reserved_gpu_count);
         const activeWorkloadCount = runningTaskCount + services.filter((service) => normalize(service.status) === "running").length;
         const capacity = Math.max(gpuCount || nodes.length, 1);
@@ -583,8 +610,12 @@ export function ResourceTopologyPage({ navigate }: { navigate: (next: string) =>
         status: pool.status,
         fields: [
           ["类型", pool.pool_type],
+          ["准入", pool.admission_status?.allowed ? "可调度" : pool.admission_status?.message || pool.admission_status?.reason_code || "-"],
+          ["默认队列", pool.default_queue_id || "-"],
+          ["允许任务", poolAllowedTaskText(pool)],
           ["节点", valueOrDash(pool.node_count)],
           ["可调度", valueOrDash(pool.schedulable_node_count)],
+          ["资源模型", `GPU ${valueOrDash(pool.resource_model?.gpu_count ?? pool.total_gpu_count)} / NPU ${valueOrDash(pool.resource_model?.npu_count ?? pool.total_npu_count)}`],
           ["资源预留", formatComputeReservationSummary(pool)]
         ]
       };

@@ -1,6 +1,6 @@
 # WorkstationCFN MVP 验收清单与缺口修复计划
 
-更新时间：2026-06-05
+更新时间：2026-06-08
 工作区：`D:\opc\WorkstationCFN`
 
 ## 0. 当前验收结论
@@ -61,6 +61,7 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 |---|---|---|
 | 控制面 | Go 后端 + React 控制台 + SQLite | 已实现 |
 | 数据访问 | sqlc + goose/migrate 兼容迁移 | 已实现 |
+| 算力池化 | 算力池、队列、额度、准入规则和异构资源映射 | 已实现，待现场验证 |
 | 编排底座 | k3s 轻量 Kubernetes | 已实现基础集成，待现场验证 |
 | 节点 Agent | Go 单二进制 Agent | 已实现 |
 | 节点系统 | Linux 优先，Windows 基础接入 | 已实现基础能力 |
@@ -125,6 +126,19 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 生命周期操作 | 启动、停止、重启、删除 | 已实现 | API/UI 已实现 |
 | 服务日志 | 查看最近日志和错误 | 已实现 | 数据库日志与 kubectl logs 路径已实现 |
 | 健康检查 | 服务健康状态可见 | 已实现 | health loop 已实现 |
+
+### 3.4 算力池化与调度治理
+
+| 验收项 | 验收标准 | 状态 | 证据/说明 |
+|---|---|---|---|
+| 算力池管理 | 管理员可创建、编辑、删除算力池 | 已实现 | `#/compute-pools` 页面和 `/api/v1/compute-pools*` API 已覆盖 |
+| 准入规则配置 | 管理员可配置是否可调度、维护窗口、允许任务类型和默认队列 | 已实现 | 前端表单、后端持久化和 Go 测试覆盖 |
+| 维护窗口硬拦截 | 维护窗口内任务和服务提交被后端阻断 | 已实现 | 返回 `POOL_IN_MAINTENANCE`，任务/服务路径共用准入判断 |
+| 任务类型硬拦截 | 不允许的任务类型不能绕过前端提交 | 已实现 | 返回 `TASK_TYPE_NOT_ALLOWED` |
+| 默认队列生效 | 算力池配置默认队列后，任务提交自动关联；队列不可用时阻断 | 已实现 | 返回 `DEFAULT_QUEUE_UNAVAILABLE` |
+| 统一资源模型 | 算力池详情展示 CPU、内存、磁盘、GPU/NPU、runtime resource 汇总 | 已实现 | `resource_model` 由节点、指标、加速器和预留数据聚合，不单独落库 |
+| 异构资源映射 | 支持配置 GPU runtime resource name 等资源映射 | 已实现 | 默认支持 `nvidia.com/gpu`，后续可扩展 NPU resource name |
+| 拓扑状态展示 | 资源拓扑按算力池准入状态显示颜色和原因 | 已实现 | `#/topology` 默认拓扑图展示池、节点、服务、任务关系 |
 
 ## 4. 现场验收 Go/No-Go 门禁
 
@@ -364,6 +378,18 @@ npm run p0:verify -- exports/p0-evidence-<timestamp> \
 | OP-08 | 证据采集 | `collect-p0-evidence.sh` 生成完整证据包 | 待验收 |
 | OP-09 | 排障包 | `collect-troubleshooting-bundle.sh` 生成排障包且不泄漏 token | 待验收 |
 | OP-10 | 最终门禁 | `p0:verify --strict-site` exit 0 | 待验收 |
+
+### 9.5 算力池化与调度治理检查
+
+| 编号 | 检查项 | 通过标准 | 结果 |
+|---|---|---|---|
+| CPOL-01 | 准入规则配置 | 新建或编辑算力池时可配置可调度开关、维护窗口、允许任务类型、默认队列和资源映射 | 待验收 |
+| CPOL-02 | 维护窗口拦截 | 将维护窗口设置为覆盖当前时间后，任务创建和服务部署前检查均返回 `POOL_IN_MAINTENANCE` | 待验收 |
+| CPOL-03 | 任务类型拦截 | 只允许 `embedding_batch` 后提交 `llm_batch`，后端返回 `TASK_TYPE_NOT_ALLOWED` | 待验收 |
+| CPOL-04 | 默认队列 | 算力池绑定可用默认队列后，任务提交自动带入默认队列；队列禁用时返回 `DEFAULT_QUEUE_UNAVAILABLE` | 待验收 |
+| CPOL-05 | 资源模型 | 算力池详情和 API 可见 `resource_model`，GPU/NPU runtime resource 与节点能力一致 | 待验收 |
+| CPOL-06 | 拓扑状态 | 资源拓扑默认图视图能用颜色区分可调度、维护中、不可调度和资源未知状态 | 待验收 |
+| CPOL-07 | 前端防误选 | 任务管理和服务管理创建页面展示被阻断算力池但禁用选择，并显示阻断原因 | 待验收 |
 
 ## 10. P0 缺口修复计划
 

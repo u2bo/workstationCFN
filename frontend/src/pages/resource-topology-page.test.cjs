@@ -167,3 +167,11 @@ test("resource topology list view uses consistent workload chips and topology st
   assert.match(styles, /\.topology-chip-workload[\s\S]*max-width:\s*none/);
   assert.match(styles, /\.topology-chip-label[\s\S]*text-overflow:\s*ellipsis/);
 });
+
+test("resource topology surfaces pool admission and resource model state", () => {
+  const page = read("src/pages/ResourceTopologyPage.tsx");
+
+  assert.match(page, /admission_status/);
+  assert.match(page, /POOL_IN_MAINTENANCE|POOL_NOT_SCHEDULABLE/);
+  assert.match(page, /resource_model/);
+});
