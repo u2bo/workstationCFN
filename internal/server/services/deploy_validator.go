@@ -115,7 +115,8 @@ func (v DeployValidator) Validate(ctx context.Context, req DeployRequestInput) (
 }
 
 func (v DeployValidator) validatePool(ctx context.Context, req DeployRequestInput, template DeployValidationTemplate, params map[string]any) (map[string]any, error) {
-	plan, err := v.selectPoolPlan(ctx, req.PoolID, params)
+	planParams := MergeMaps(params, map[string]any{"template_type": template.Type})
+	plan, err := v.selectPoolPlan(ctx, req.PoolID, planParams)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +143,7 @@ func (v DeployValidator) validatePool(ctx context.Context, req DeployRequestInpu
 	return BuildPoolDeployValidationResult(PoolDeployValidationResultInput{
 		SchedulingMode:            req.SchedulingMode,
 		Pool:                      plan.Pool,
+		PoolAdmission:             plan.PoolAdmission,
 		Candidates:                plan.Candidates,
 		SelectedNode:              selectedNode,
 		PortAvailable:             v.portAvailable(port),

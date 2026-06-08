@@ -97,6 +97,37 @@ func TestServicePoolPlannerLoadsPoolBuildsNodesAndSelectsCandidate(t *testing.T)
 	}
 }
 
+func TestServicePoolPlannerReturnsAdmissionFailureBeforeNodeSelection(t *testing.T) {
+	loadNodesCalled := false
+	admission := servercompute.PoolAdmissionResult{Allowed: false, ReasonCode: servercompute.PoolAdmissionNotSchedulable, Message: "算力池已关闭调度"}
+	planner := NewServicePoolPlanner(ServicePoolPlannerConfig{
+		LoadPool: func(_ context.Context, poolID string) (servercompute.ComputePoolRecord, error) {
+			return servercompute.ComputePoolRecord{ID: poolID, Name: "GPU Pool", Status: "active", Schedulable: false}, nil
+		},
+		LoadPoolNodes: func(context.Context, string) ([]servercompute.ComputePoolNodeRecord, error) {
+			loadNodesCalled = true
+			return nil, nil
+		},
+		PoolAdmission: func(context.Context, servercompute.ComputePoolRecord, string) servercompute.PoolAdmissionResult {
+			return admission
+		},
+		PoolMap: func(row servercompute.ComputePoolRecord) map[string]any {
+			return map[string]any{"id": row.ID, "status": row.Status}
+		},
+	})
+
+	plan, err := planner.Select(context.Background(), "pool_1", map[string]any{"template_type": "ollama"})
+	if err != nil {
+		t.Fatalf("select service pool plan: %v", err)
+	}
+	if loadNodesCalled {
+		t.Fatal("pool nodes should not be loaded when admission fails")
+	}
+	if plan.PoolAdmission == nil || plan.PoolAdmission.ReasonCode != servercompute.PoolAdmissionNotSchedulable || plan.SelectedNodeID != "" {
+		t.Fatalf("expected admission failure plan, got %+v", plan)
+	}
+}
+
 func TestNewServicePoolPlannerUsesDefaultDBReservationCount(t *testing.T) {
 	sqlDB := newServicePoolPlannerDB(t)
 	seedServicePoolPlannerPool(t, sqlDB, "pool_1", "GPU Pool", "active")

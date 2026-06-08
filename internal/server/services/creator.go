@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"time"
 
+	servercompute "workstation-cfn/internal/server/compute"
 	"workstation-cfn/internal/server/httpapi"
 )
 
@@ -80,7 +82,7 @@ func (c ServiceCreator) Create(ctx context.Context, req DeployRequestInput, acto
 		return ServiceCreatePlan{}, err
 	}
 	if validation["valid"] != true {
-		return ServiceCreatePlan{}, httpapi.HTTPError{Status: 400, Code: "VALIDATION_FAILED", Message: "deployment validation failed"}
+		return ServiceCreatePlan{}, deploymentValidationError(validation)
 	}
 
 	template, err := c.loadTemplate(ctx, req.TemplateID)
@@ -128,6 +130,43 @@ func (c ServiceCreator) Create(ctx context.Context, req DeployRequestInput, acto
 		Node:      node,
 		Params:    params,
 	}, nil
+}
+
+func deploymentValidationError(validation map[string]any) error {
+	if apiErr, ok := poolAdmissionValidationError(validation["pool_admission"]); ok {
+		return apiErr
+	}
+	return httpapi.HTTPError{Status: http.StatusBadRequest, Code: "VALIDATION_FAILED", Message: "deployment validation failed"}
+}
+
+func poolAdmissionValidationError(value any) (httpapi.HTTPError, bool) {
+	result, ok := poolAdmissionResultFromAny(value)
+	if !ok || result.Allowed {
+		return httpapi.HTTPError{}, false
+	}
+	code := stringDefault(result.ReasonCode, "POOL_ADMISSION_FAILED")
+	message := stringDefault(result.Message, "compute pool admission failed")
+	return httpapi.HTTPError{Status: http.StatusConflict, Code: code, Message: message}, true
+}
+
+func poolAdmissionResultFromAny(value any) (servercompute.PoolAdmissionResult, bool) {
+	switch typed := value.(type) {
+	case servercompute.PoolAdmissionResult:
+		return typed, true
+	case *servercompute.PoolAdmissionResult:
+		if typed == nil {
+			return servercompute.PoolAdmissionResult{}, false
+		}
+		return *typed, true
+	case map[string]any:
+		return servercompute.PoolAdmissionResult{
+			Allowed:    typed["allowed"] == true,
+			ReasonCode: stringValue(typed["reason_code"]),
+			Message:    stringValue(typed["message"]),
+		}, true
+	default:
+		return servercompute.PoolAdmissionResult{}, false
+	}
 }
 
 func (c ServiceCreator) normalize(ctx context.Context, req DeployRequestInput) (DeployRequestInput, error) {

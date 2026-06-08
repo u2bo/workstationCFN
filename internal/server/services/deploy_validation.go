@@ -3,6 +3,8 @@ package services
 import (
 	"fmt"
 	"strings"
+
+	servercompute "workstation-cfn/internal/server/compute"
 )
 
 type NodeDeployValidationInput struct {
@@ -52,6 +54,7 @@ type PoolDeployValidationInput struct {
 	PoolActive       bool
 	SelectedNode     map[string]any
 	Pool             map[string]any
+	PoolAdmission    *servercompute.PoolAdmissionResult
 	Candidates       []map[string]any
 	PortAvailable    bool
 	Port             int64
@@ -66,6 +69,7 @@ type PoolDeployValidationInput struct {
 type PoolDeployValidationResultInput struct {
 	SchedulingMode            string
 	Pool                      map[string]any
+	PoolAdmission             *servercompute.PoolAdmissionResult
 	Candidates                []map[string]any
 	SelectedNode              *ServiceDeployNodeSummaryInput
 	PortAvailable             bool
@@ -178,18 +182,29 @@ func BuildNodeDeployValidationResult(input NodeDeployValidationResultInput) map[
 func BuildPoolDeployValidation(input PoolDeployValidationInput) map[string]any {
 	checks := []map[string]any{
 		CheckMap("template.exists", true, "service template is available", "service template not found"),
+	}
+	if input.PoolAdmission != nil {
+		checks = append(checks, CheckMap("pool.admission", input.PoolAdmission.Allowed, "compute pool admission passed", input.PoolAdmission.Message))
+	}
+	checks = append(checks,
 		CheckMap("pool.active", input.PoolActive, "compute pool is active", "compute pool is not active"),
 		CheckMap("pool.node.selected", len(input.SelectedNode) > 0, "pool has a deployable worker node", "no deployable node in compute pool"),
 		CheckMap("port.available", input.PortAvailable, "port is available", fmt.Sprintf("port %d is already in use", input.Port)),
 		CheckMap("port.node_port_range", input.Port >= input.MinPort && input.Port <= input.MaxPort, "NodePort is in range", fmt.Sprintf("NodePort must be between %d and %d, got %d", input.MinPort, input.MaxPort, input.Port)),
 		CheckMap("k3s.api", input.K3sOK, "k3s API is available", "k3s API unavailable: "+input.K3sMessage),
-	}
+	)
 	checks = append(checks, input.RequiredChecks...)
 	checks = append(checks, input.AdditionalChecks...)
 	extra := map[string]any{
 		"scheduling_mode": input.SchedulingMode,
 		"pool":            input.Pool,
 		"candidates":      input.Candidates,
+	}
+	if input.PoolAdmission != nil {
+		extra["pool_admission"] = input.PoolAdmission
+		if !input.PoolAdmission.Allowed {
+			extra["reason"] = input.PoolAdmission.ReasonCode
+		}
 	}
 	if len(input.SelectedNode) > 0 {
 		extra["selected_node"] = input.SelectedNode
@@ -224,6 +239,7 @@ func BuildPoolDeployValidationResult(input PoolDeployValidationResultInput) map[
 		PoolActive:       stringValue(input.Pool["status"]) == "active",
 		SelectedNode:     selectedNode,
 		Pool:             input.Pool,
+		PoolAdmission:    input.PoolAdmission,
 		Candidates:       input.Candidates,
 		PortAvailable:    input.PortAvailable,
 		Port:             input.Port,

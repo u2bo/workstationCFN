@@ -1,6 +1,10 @@
 package services
 
-import "testing"
+import (
+	"testing"
+
+	servercompute "workstation-cfn/internal/server/compute"
+)
 
 func TestBuildPoolDeployValidationResultBuildsSelectedNodeAndDependencyChecks(t *testing.T) {
 	result := BuildPoolDeployValidationResult(PoolDeployValidationResultInput{
@@ -65,5 +69,36 @@ func TestBuildPoolDeployValidationResultBuildsSelectedNodeAndDependencyChecks(t 
 	}
 	if !foundParam || !foundExternal {
 		t.Fatalf("expected required and external checks, got %+v", checks)
+	}
+}
+
+func TestBuildPoolDeployValidationResultIncludesPoolAdmissionFailure(t *testing.T) {
+	admission := servercompute.PoolAdmissionResult{Allowed: false, ReasonCode: servercompute.PoolAdmissionNotSchedulable, Message: "算力池已关闭调度"}
+	result := BuildPoolDeployValidationResult(PoolDeployValidationResultInput{
+		SchedulingMode: "pool",
+		Pool:           map[string]any{"id": "pool_1", "status": "active"},
+		PoolAdmission:  &admission,
+		PortAvailable:  true,
+		Port:           30080,
+		MinPort:        30000,
+		MaxPort:        32767,
+		K3sOK:          true,
+	})
+
+	if result["valid"] != false || result["reason"] != servercompute.PoolAdmissionNotSchedulable {
+		t.Fatalf("expected pool admission failure result, got %+v", result)
+	}
+	if result["pool_admission"] == nil {
+		t.Fatalf("expected pool_admission in result, got %+v", result)
+	}
+	checks := result["checks"].([]map[string]any)
+	foundAdmissionCheck := false
+	for _, check := range checks {
+		if check["key"] == "pool.admission" && check["status"] == "failing" {
+			foundAdmissionCheck = true
+		}
+	}
+	if !foundAdmissionCheck {
+		t.Fatalf("expected failing pool admission check, got %+v", checks)
 	}
 }

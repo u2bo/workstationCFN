@@ -3,7 +3,11 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
+
+	servercompute "workstation-cfn/internal/server/compute"
+	"workstation-cfn/internal/server/httpapi"
 )
 
 func TestServiceCreatorCreateBuildsDeploymentPlanAndPersists(t *testing.T) {
@@ -160,6 +164,38 @@ func TestServiceCreatorCreateResolvesPoolNodeInsideInternalCreator(t *testing.T)
 	}
 	if plan.Node.ID != "node_pool_01" {
 		t.Fatalf("unexpected plan node: %+v", plan.Node)
+	}
+}
+
+func TestServiceCreatorCreateReturnsPoolAdmissionReason(t *testing.T) {
+	creator := NewServiceCreator(ServiceCreatorConfig{
+		Normalize: func(_ context.Context, _ DeployRequestInput) (DeployRequestInput, error) {
+			return DeployRequestInput{
+				TemplateID:     "tpl_embedding",
+				PoolID:         "pool_blocked",
+				SchedulingMode: "pool",
+				Parameters:     map[string]any{"name": "embedding-01"},
+			}, nil
+		},
+		Validate: func(_ context.Context, _ DeployRequestInput) (map[string]any, error) {
+			return map[string]any{
+				"valid": false,
+				"pool_admission": map[string]any{
+					"allowed":     false,
+					"reason_code": servercompute.PoolAdmissionInMaintenance,
+					"message":     "compute pool is in maintenance",
+				},
+			}, nil
+		},
+	})
+
+	_, err := creator.Create(context.Background(), DeployRequestInput{}, "user_admin")
+	var apiErr httpapi.HTTPError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected http error, got %v", err)
+	}
+	if apiErr.Status != 409 || apiErr.Code != servercompute.PoolAdmissionInMaintenance || apiErr.Message != "compute pool is in maintenance" {
+		t.Fatalf("unexpected pool admission error: %+v", apiErr)
 	}
 }
 
