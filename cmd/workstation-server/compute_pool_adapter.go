@@ -208,53 +208,85 @@ func computePoolResourceSummaryNodesFromMaps(nodes []map[string]any) []servercom
 
 func computePoolFromStoreRow(row servercompute.ComputePoolRecord) map[string]any {
 	return map[string]any{
-		"id":               row.ID,
-		"name":             row.Name,
-		"description":      row.Description,
-		"pool_type":        row.PoolType,
-		"status":           row.Status,
-		"max_active_tasks": intPtrValue(row.MaxActiveTasks),
-		"labels":           servercompute.JSONAny(row.LabelsJSON, map[string]any{}),
-		"created_by":       row.CreatedBy,
-		"created_at":       iso(row.CreatedAt),
-		"updated_at":       iso(row.UpdatedAt),
+		"id":                    row.ID,
+		"name":                  row.Name,
+		"description":           row.Description,
+		"pool_type":             row.PoolType,
+		"status":                row.Status,
+		"max_active_tasks":      intPtrValue(row.MaxActiveTasks),
+		"labels":                servercompute.JSONAny(row.LabelsJSON, map[string]any{}),
+		"schedulable":           row.Schedulable,
+		"maintenance_enabled":   row.MaintenanceEnabled,
+		"maintenance_starts_at": nullableText(row.MaintenanceStartsAt),
+		"maintenance_ends_at":   nullableText(row.MaintenanceEndsAt),
+		"allowed_task_types":    servercompute.JSONAny(row.AllowedTaskTypesJSON, []any{}),
+		"default_queue_id":      nullableText(row.DefaultQueueID),
+		"admission_rules":       servercompute.JSONAny(row.AdmissionRulesJSON, map[string]any{}),
+		"resource_mapping":      servercompute.JSONAny(row.ResourceMappingJSON, map[string]any{}),
+		"created_by":            row.CreatedBy,
+		"created_at":            iso(row.CreatedAt),
+		"updated_at":            iso(row.UpdatedAt),
 	}
 }
 
 func computePoolFromRow(row dbq.ComputePool) map[string]any {
 	return map[string]any{
-		"id":               row.ID,
-		"name":             row.Name,
-		"description":      row.Description,
-		"pool_type":        row.PoolType,
-		"status":           row.Status,
-		"max_active_tasks": nullInt(row.MaxActiveTasks),
-		"labels":           servercompute.JSONAny(row.LabelsJson, map[string]any{}),
-		"created_by":       servershared.NullStringValue(row.CreatedBy),
-		"created_at":       iso(row.CreatedAt),
-		"updated_at":       iso(row.UpdatedAt),
+		"id":                    row.ID,
+		"name":                  row.Name,
+		"description":           row.Description,
+		"pool_type":             row.PoolType,
+		"status":                row.Status,
+		"max_active_tasks":      nullInt(row.MaxActiveTasks),
+		"labels":                servercompute.JSONAny(row.LabelsJson, map[string]any{}),
+		"schedulable":           row.Schedulable != 0,
+		"maintenance_enabled":   row.MaintenanceEnabled != 0,
+		"maintenance_starts_at": servershared.NullStringValue(row.MaintenanceStartsAt),
+		"maintenance_ends_at":   servershared.NullStringValue(row.MaintenanceEndsAt),
+		"allowed_task_types":    servercompute.JSONAny(row.AllowedTaskTypesJson, []any{}),
+		"default_queue_id":      servershared.NullStringValue(row.DefaultQueueID),
+		"admission_rules":       servercompute.JSONAny(row.AdmissionRulesJson, map[string]any{}),
+		"resource_mapping":      servercompute.JSONAny(row.ResourceMappingJson, map[string]any{}),
+		"created_by":            servershared.NullStringValue(row.CreatedBy),
+		"created_at":            iso(row.CreatedAt),
+		"updated_at":            iso(row.UpdatedAt),
 	}
 }
 
 func computePoolRequestToDomain(req computePoolRequest) servercompute.PoolRequest {
 	return servercompute.PoolRequest{
-		Name:           req.Name,
-		Description:    req.Description,
-		PoolType:       req.PoolType,
-		Status:         req.Status,
-		MaxActiveTasks: req.MaxActiveTasks,
-		Labels:         req.Labels,
+		Name:                req.Name,
+		Description:         req.Description,
+		PoolType:            req.PoolType,
+		Status:              req.Status,
+		MaxActiveTasks:      req.MaxActiveTasks,
+		Labels:              req.Labels,
+		Schedulable:         req.Schedulable,
+		MaintenanceEnabled:  req.MaintenanceEnabled,
+		MaintenanceStartsAt: req.MaintenanceStartsAt,
+		MaintenanceEndsAt:   req.MaintenanceEndsAt,
+		AllowedTaskTypes:    req.AllowedTaskTypes,
+		DefaultQueueID:      req.DefaultQueueID,
+		AdmissionRules:      req.AdmissionRules,
+		ResourceMapping:     req.ResourceMapping,
 	}
 }
 
 func computePoolRequestFromDomain(req servercompute.PoolRequest) computePoolRequest {
 	return computePoolRequest{
-		Name:           req.Name,
-		Description:    req.Description,
-		PoolType:       req.PoolType,
-		Status:         req.Status,
-		MaxActiveTasks: req.MaxActiveTasks,
-		Labels:         req.Labels,
+		Name:                req.Name,
+		Description:         req.Description,
+		PoolType:            req.PoolType,
+		Status:              req.Status,
+		MaxActiveTasks:      req.MaxActiveTasks,
+		Labels:              req.Labels,
+		Schedulable:         req.Schedulable,
+		MaintenanceEnabled:  req.MaintenanceEnabled,
+		MaintenanceStartsAt: req.MaintenanceStartsAt,
+		MaintenanceEndsAt:   req.MaintenanceEndsAt,
+		AllowedTaskTypes:    req.AllowedTaskTypes,
+		DefaultQueueID:      req.DefaultQueueID,
+		AdmissionRules:      req.AdmissionRules,
+		ResourceMapping:     req.ResourceMapping,
 	}
 }
 
@@ -263,6 +295,13 @@ func intPtrValue(value *int64) any {
 		return nil
 	}
 	return *value
+}
+
+func nullableText(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
 }
 
 func computePoolHealth(pool map[string]any) string {

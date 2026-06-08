@@ -93,13 +93,36 @@ func PoolGovernanceAvailability(pool ComputePoolRecord, activeCount int64) (bool
 
 func PoolMap(pool ComputePoolRecord) map[string]any {
 	return map[string]any{
-		"id":               pool.ID,
-		"name":             pool.Name,
-		"description":      pool.Description,
-		"pool_type":        pool.PoolType,
-		"status":           pool.Status,
-		"max_active_tasks": poolIntPtrValue(pool.MaxActiveTasks),
-		"labels":           JSONAny(pool.LabelsJSON, map[string]any{}),
+		"id":                  pool.ID,
+		"name":                pool.Name,
+		"description":         pool.Description,
+		"pool_type":           pool.PoolType,
+		"status":              pool.Status,
+		"max_active_tasks":    poolIntPtrValue(pool.MaxActiveTasks),
+		"labels":              JSONAny(pool.LabelsJSON, map[string]any{}),
+		"schedulable":         pool.Schedulable,
+		"maintenance_enabled": pool.MaintenanceEnabled,
+		"maintenance_starts_at": func() any {
+			if pool.MaintenanceStartsAt == "" {
+				return nil
+			}
+			return pool.MaintenanceStartsAt
+		}(),
+		"maintenance_ends_at": func() any {
+			if pool.MaintenanceEndsAt == "" {
+				return nil
+			}
+			return pool.MaintenanceEndsAt
+		}(),
+		"allowed_task_types": JSONAny(pool.AllowedTaskTypesJSON, []any{}),
+		"default_queue_id": func() any {
+			if pool.DefaultQueueID == "" {
+				return nil
+			}
+			return pool.DefaultQueueID
+		}(),
+		"admission_rules":  JSONAny(pool.AdmissionRulesJSON, map[string]any{}),
+		"resource_mapping": JSONAny(pool.ResourceMappingJSON, map[string]any{}),
 		"created_by":       pool.CreatedBy,
 		"created_at":       pool.CreatedAt,
 		"updated_at":       pool.UpdatedAt,

@@ -41,15 +41,23 @@ type SaveComputeQueueRequest struct {
 }
 
 type SaveComputePoolRequest struct {
-	ID             string
-	Name           string
-	Description    string
-	PoolType       string
-	Status         string
-	MaxActiveTasks *int64
-	LabelsJSON     string
-	CreatedBy      string
-	NowMillis      int64
+	ID                   string
+	Name                 string
+	Description          string
+	PoolType             string
+	Status               string
+	MaxActiveTasks       *int64
+	LabelsJSON           string
+	Schedulable          bool
+	MaintenanceEnabled   bool
+	MaintenanceStartsAt  string
+	MaintenanceEndsAt    string
+	AllowedTaskTypesJSON string
+	DefaultQueueID       string
+	AdmissionRulesJSON   string
+	ResourceMappingJSON  string
+	CreatedBy            string
+	NowMillis            int64
 }
 
 type SaveComputeTaskRequest struct {
@@ -449,8 +457,11 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 func CreateComputePool(ctx context.Context, sqlDB *sql.DB, req SaveComputePoolRequest) error {
 	_, err := sqlDB.ExecContext(ctx, `
 INSERT INTO compute_pools (
-  id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  id, name, description, pool_type, status, max_active_tasks, labels_json,
+  schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+  allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+  created_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID,
 		req.Name,
 		req.Description,
@@ -458,6 +469,14 @@ INSERT INTO compute_pools (
 		req.Status,
 		sqlNullableIntPtr(req.MaxActiveTasks),
 		nonEmptyJSON(req.LabelsJSON),
+		boolInt(req.Schedulable),
+		boolInt(req.MaintenanceEnabled),
+		sqlNullableString(req.MaintenanceStartsAt),
+		sqlNullableString(req.MaintenanceEndsAt),
+		nonEmptyJSONArray(req.AllowedTaskTypesJSON),
+		sqlNullableString(req.DefaultQueueID),
+		nonEmptyJSON(req.AdmissionRulesJSON),
+		nonEmptyJSON(req.ResourceMappingJSON),
 		sqlNullableString(req.CreatedBy),
 		req.NowMillis,
 		req.NowMillis,
@@ -474,6 +493,14 @@ SET name = ?,
     status = ?,
     max_active_tasks = ?,
     labels_json = ?,
+    schedulable = ?,
+    maintenance_enabled = ?,
+    maintenance_starts_at = ?,
+    maintenance_ends_at = ?,
+    allowed_task_types_json = ?,
+    default_queue_id = ?,
+    admission_rules_json = ?,
+    resource_mapping_json = ?,
     updated_at = ?
 WHERE id = ?`,
 		req.Name,
@@ -482,6 +509,14 @@ WHERE id = ?`,
 		req.Status,
 		sqlNullableIntPtr(req.MaxActiveTasks),
 		nonEmptyJSON(req.LabelsJSON),
+		boolInt(req.Schedulable),
+		boolInt(req.MaintenanceEnabled),
+		sqlNullableString(req.MaintenanceStartsAt),
+		sqlNullableString(req.MaintenanceEndsAt),
+		nonEmptyJSONArray(req.AllowedTaskTypesJSON),
+		sqlNullableString(req.DefaultQueueID),
+		nonEmptyJSON(req.AdmissionRulesJSON),
+		nonEmptyJSON(req.ResourceMappingJSON),
 		req.NowMillis,
 		req.ID,
 	)

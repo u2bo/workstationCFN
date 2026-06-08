@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -66,9 +66,22 @@ func TestComputePoolCRUDProtectsDefaultPool(t *testing.T) {
 	var created map[string]any
 	postJSON(t, handler, "/api/v1/compute-pools", adminToken, map[string]any{
 		"name": "GPU 推理池", "pool_type": "gpu", "status": "active", "description": "test",
+		"schedulable":           false,
+		"maintenance_enabled":   true,
+		"maintenance_starts_at": "2026-06-08T20:00:00+08:00",
+		"maintenance_ends_at":   "2026-06-08T22:00:00+08:00",
+		"allowed_task_types":    []string{"llm_batch", "embedding_batch"},
+		"default_queue_id":      "cqueue_default",
+		"resource_mapping":      map[string]any{"gpu_runtime_resource_name": "nvidia.com/gpu"},
 	}, http.StatusCreated, &created)
 	if created["id"] == "" {
 		t.Fatalf("expected created pool id, got %+v", created)
+	}
+	if created["schedulable"] != false || created["maintenance_enabled"] != true || created["default_queue_id"] != "cqueue_default" {
+		t.Fatalf("expected created pool admission fields, got %+v", created)
+	}
+	if !contains(mustJSON(created["allowed_task_types"]), "llm_batch") || !contains(mustJSON(created["resource_mapping"]), "nvidia.com/gpu") {
+		t.Fatalf("expected created pool mapping fields, got %+v", created)
 	}
 
 	res := request(t, handler, "/api/v1/compute-pools/cpool_default", http.MethodDelete, adminToken, nil)
@@ -436,4 +449,3 @@ func createComputePoolForDeleteTest(t *testing.T, handler http.Handler, adminTok
 	}
 	return poolID
 }
-

@@ -102,6 +102,62 @@ func TestValidatePoolRequestRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestValidatePoolRequestNormalizesAdmissionFields(t *testing.T) {
+	endsAt := "2026-06-08T22:00:00+08:00"
+	startsAt := "2026-06-08T20:00:00+08:00"
+	got, err := ValidatePoolRequest(PoolRequest{
+		Name:                "GPU Pool",
+		PoolType:            "GPU",
+		Status:              "active",
+		Schedulable:         boolPtrForRequest(false),
+		MaintenanceEnabled:  true,
+		MaintenanceStartsAt: startsAt,
+		MaintenanceEndsAt:   endsAt,
+		AllowedTaskTypes:    []string{" LLM_BATCH ", "ocr_batch", "llm_batch"},
+		DefaultQueueID:      " cqueue_default ",
+		ResourceMapping:     map[string]any{"gpu_runtime_resource_name": "nvidia.com/gpu"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("ValidatePoolRequest() unexpected error: %v", err)
+	}
+	if got.PoolType != "gpu" || got.Schedulable == nil || *got.Schedulable {
+		t.Fatalf("unexpected normalized request: %+v", got)
+	}
+	if got.AllowedTaskTypes[0] != "llm_batch" || got.AllowedTaskTypes[1] != "ocr_batch" || len(got.AllowedTaskTypes) != 2 {
+		t.Fatalf("allowed task types not normalized: %+v", got.AllowedTaskTypes)
+	}
+	if got.DefaultQueueID != "cqueue_default" || got.ResourceMapping["gpu_runtime_resource_name"] != "nvidia.com/gpu" {
+		t.Fatalf("admission fields not normalized: %+v", got)
+	}
+}
+
+func TestValidatePoolRequestDefaultsAdmissionFields(t *testing.T) {
+	got, err := ValidatePoolRequest(PoolRequest{Name: "CPU Pool"}, nil)
+	if err != nil {
+		t.Fatalf("ValidatePoolRequest() unexpected error: %v", err)
+	}
+	if got.Schedulable == nil || !*got.Schedulable {
+		t.Fatalf("schedulable should default to true: %+v", got)
+	}
+	if got.AdmissionRules == nil || got.ResourceMapping == nil || len(got.AllowedTaskTypes) != 0 {
+		t.Fatalf("admission maps should default without hidden nils: %+v", got)
+	}
+}
+
+func TestValidatePoolRequestRejectsInvalidMaintenanceWindow(t *testing.T) {
+	_, err := ValidatePoolRequest(PoolRequest{
+		Name:                "GPU Pool",
+		PoolType:            "gpu",
+		Status:              "active",
+		MaintenanceEnabled:  true,
+		MaintenanceStartsAt: "2026-06-08T22:00:00+08:00",
+		MaintenanceEndsAt:   "2026-06-08T20:00:00+08:00",
+	}, nil)
+	if err == nil {
+		t.Fatal("expected invalid maintenance window")
+	}
+}
+
 func TestNormalizeQuotaRequestAppliesDefaultsAndTrimsFields(t *testing.T) {
 	limit := int64(1)
 	got := NormalizeQuotaRequest(QuotaRequest{
@@ -254,5 +310,9 @@ func TestMergeQuotaRequestInheritsBlankFieldsAndMissingLimits(t *testing.T) {
 }
 
 func int64PtrForRequest(value int64) *int64 {
+	return &value
+}
+
+func boolPtrForRequest(value bool) *bool {
 	return &value
 }

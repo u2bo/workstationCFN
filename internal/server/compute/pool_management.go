@@ -22,15 +22,23 @@ func (m PoolManagement) CreatePool(ctx context.Context, req PoolRequest, actorID
 	}
 	id := m.nextID("cpool")
 	if err := CreateComputePool(ctx, m.DB, SaveComputePoolRequest{
-		ID:             id,
-		Name:           validated.Name,
-		Description:    validated.Description,
-		PoolType:       validated.PoolType,
-		Status:         validated.Status,
-		MaxActiveTasks: validated.MaxActiveTasks,
-		LabelsJSON:     mustMarshalJSON(validated.Labels),
-		CreatedBy:      actorID,
-		NowMillis:      m.now(ctx),
+		ID:                   id,
+		Name:                 validated.Name,
+		Description:          validated.Description,
+		PoolType:             validated.PoolType,
+		Status:               validated.Status,
+		MaxActiveTasks:       validated.MaxActiveTasks,
+		LabelsJSON:           mustMarshalJSON(validated.Labels),
+		Schedulable:          boolPtrValue(validated.Schedulable, true),
+		MaintenanceEnabled:   validated.MaintenanceEnabled,
+		MaintenanceStartsAt:  validated.MaintenanceStartsAt,
+		MaintenanceEndsAt:    validated.MaintenanceEndsAt,
+		AllowedTaskTypesJSON: mustMarshalJSON(validated.AllowedTaskTypes),
+		DefaultQueueID:       validated.DefaultQueueID,
+		AdmissionRulesJSON:   mustMarshalJSON(validated.AdmissionRules),
+		ResourceMappingJSON:  mustMarshalJSON(validated.ResourceMapping),
+		CreatedBy:            actorID,
+		NowMillis:            m.now(ctx),
 	}); err != nil {
 		return nil, err
 	}
@@ -53,14 +61,22 @@ func (m PoolManagement) UpdatePool(ctx context.Context, id string, req PoolReque
 		return nil, RequestValidationError{Code: PoolGuardDefaultPoolProtected, Message: "default compute pool must stay active"}
 	}
 	if err := UpdateComputePool(ctx, m.DB, SaveComputePoolRequest{
-		ID:             id,
-		Name:           validated.Name,
-		Description:    validated.Description,
-		PoolType:       validated.PoolType,
-		Status:         validated.Status,
-		MaxActiveTasks: validated.MaxActiveTasks,
-		LabelsJSON:     mustMarshalJSON(validated.Labels),
-		NowMillis:      m.now(ctx),
+		ID:                   id,
+		Name:                 validated.Name,
+		Description:          validated.Description,
+		PoolType:             validated.PoolType,
+		Status:               validated.Status,
+		MaxActiveTasks:       validated.MaxActiveTasks,
+		LabelsJSON:           mustMarshalJSON(validated.Labels),
+		Schedulable:          boolPtrValue(validated.Schedulable, true),
+		MaintenanceEnabled:   validated.MaintenanceEnabled,
+		MaintenanceStartsAt:  validated.MaintenanceStartsAt,
+		MaintenanceEndsAt:    validated.MaintenanceEndsAt,
+		AllowedTaskTypesJSON: mustMarshalJSON(validated.AllowedTaskTypes),
+		DefaultQueueID:       validated.DefaultQueueID,
+		AdmissionRulesJSON:   mustMarshalJSON(validated.AdmissionRules),
+		ResourceMappingJSON:  mustMarshalJSON(validated.ResourceMapping),
+		NowMillis:            m.now(ctx),
 	}); err != nil {
 		return nil, err
 	}
@@ -107,15 +123,31 @@ func currentPoolRequest(current *ComputePoolRecord) *PoolRequest {
 		return nil
 	}
 	req := &PoolRequest{
-		Name:           current.Name,
-		Description:    current.Description,
-		PoolType:       current.PoolType,
-		Status:         current.Status,
-		MaxActiveTasks: current.MaxActiveTasks,
-		Labels:         map[string]any{},
+		Name:                current.Name,
+		Description:         current.Description,
+		PoolType:            current.PoolType,
+		Status:              current.Status,
+		MaxActiveTasks:      current.MaxActiveTasks,
+		Labels:              map[string]any{},
+		Schedulable:         boolPtr(current.Schedulable),
+		MaintenanceEnabled:  current.MaintenanceEnabled,
+		MaintenanceStartsAt: current.MaintenanceStartsAt,
+		MaintenanceEndsAt:   current.MaintenanceEndsAt,
+		DefaultQueueID:      current.DefaultQueueID,
+		AdmissionRules:      map[string]any{},
+		ResourceMapping:     map[string]any{},
 	}
 	if labels, ok := JSONAny(current.LabelsJSON, map[string]any{}).(map[string]any); ok {
 		req.Labels = labels
+	}
+	if allowed, ok := JSONAny(current.AllowedTaskTypesJSON, []any{}).([]any); ok {
+		req.AllowedTaskTypes = stringsFromAnySlice(allowed)
+	}
+	if admissionRules, ok := JSONAny(current.AdmissionRulesJSON, map[string]any{}).(map[string]any); ok {
+		req.AdmissionRules = admissionRules
+	}
+	if resourceMapping, ok := JSONAny(current.ResourceMappingJSON, map[string]any{}).(map[string]any); ok {
+		req.ResourceMapping = resourceMapping
 	}
 	return req
 }
@@ -156,4 +188,23 @@ func (m PoolManagement) detail(ctx context.Context, id string) (map[string]any, 
 		return map[string]any{"id": id}, nil
 	}
 	return m.Detail(ctx, id)
+}
+
+func boolPtrValue(value *bool, fallback bool) bool {
+	if value == nil {
+		return fallback
+	}
+	return *value
+}
+
+func stringsFromAnySlice(values []any) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		out = append(out, text)
+	}
+	return normalizeStringSlice(out)
 }

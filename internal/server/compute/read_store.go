@@ -29,16 +29,24 @@ type ComputePoolDeleteReferencesRecord struct {
 }
 
 type ComputePoolRecord struct {
-	ID             string
-	Name           string
-	Description    string
-	PoolType       string
-	Status         string
-	MaxActiveTasks *int64
-	LabelsJSON     string
-	CreatedBy      string
-	CreatedAt      int64
-	UpdatedAt      int64
+	ID                   string
+	Name                 string
+	Description          string
+	PoolType             string
+	Status               string
+	MaxActiveTasks       *int64
+	LabelsJSON           string
+	Schedulable          bool
+	MaintenanceEnabled   bool
+	MaintenanceStartsAt  string
+	MaintenanceEndsAt    string
+	AllowedTaskTypesJSON string
+	DefaultQueueID       string
+	AdmissionRulesJSON   string
+	ResourceMappingJSON  string
+	CreatedBy            string
+	CreatedAt            int64
+	UpdatedAt            int64
 }
 
 type ComputePoolNodeRecord struct {
@@ -266,7 +274,10 @@ LIMIT 1
 
 func ListComputePools(sqlDB *sql.DB) ([]ComputePoolRecord, error) {
 	rows, err := sqlDB.Query(`
-SELECT id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
+SELECT id, name, description, pool_type, status, max_active_tasks, labels_json,
+       schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+       allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+       created_by, created_at, updated_at
 FROM compute_pools
 ORDER BY created_at ASC, name ASC
 `)
@@ -279,7 +290,10 @@ ORDER BY created_at ASC, name ASC
 
 func GetComputePool(sqlDB *sql.DB, poolID string) (ComputePoolRecord, error) {
 	row := sqlDB.QueryRow(`
-SELECT id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
+SELECT id, name, description, pool_type, status, max_active_tasks, labels_json,
+       schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+       allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+       created_by, created_at, updated_at
 FROM compute_pools
 WHERE id = ?
 `, poolID)
@@ -288,7 +302,10 @@ WHERE id = ?
 
 func GetComputePoolForNode(sqlDB *sql.DB, nodeID string) (ComputePoolRecord, error) {
 	row := sqlDB.QueryRow(`
-SELECT cp.id, cp.name, cp.description, cp.pool_type, cp.status, cp.max_active_tasks, cp.labels_json, cp.created_by, cp.created_at, cp.updated_at
+SELECT cp.id, cp.name, cp.description, cp.pool_type, cp.status, cp.max_active_tasks, cp.labels_json,
+       cp.schedulable, cp.maintenance_enabled, cp.maintenance_starts_at, cp.maintenance_ends_at,
+       cp.allowed_task_types_json, cp.default_queue_id, cp.admission_rules_json, cp.resource_mapping_json,
+       cp.created_by, cp.created_at, cp.updated_at
 FROM compute_pool_nodes cpn
 JOIN compute_pools cp ON cp.id = cpn.pool_id
 WHERE cpn.node_id = ?
@@ -1262,10 +1279,36 @@ func scanComputePoolRecord(scanner interface{ Scan(dest ...any) error }) (Comput
 	var item ComputePoolRecord
 	var maxActiveTasks sql.NullInt64
 	var createdBy sql.NullString
-	if err := scanner.Scan(&item.ID, &item.Name, &item.Description, &item.PoolType, &item.Status, &maxActiveTasks, &item.LabelsJSON, &createdBy, &item.CreatedAt, &item.UpdatedAt); err != nil {
+	var maintenanceStartsAt, maintenanceEndsAt, defaultQueueID sql.NullString
+	var schedulable, maintenanceEnabled int64
+	if err := scanner.Scan(
+		&item.ID,
+		&item.Name,
+		&item.Description,
+		&item.PoolType,
+		&item.Status,
+		&maxActiveTasks,
+		&item.LabelsJSON,
+		&schedulable,
+		&maintenanceEnabled,
+		&maintenanceStartsAt,
+		&maintenanceEndsAt,
+		&item.AllowedTaskTypesJSON,
+		&defaultQueueID,
+		&item.AdmissionRulesJSON,
+		&item.ResourceMappingJSON,
+		&createdBy,
+		&item.CreatedAt,
+		&item.UpdatedAt,
+	); err != nil {
 		return ComputePoolRecord{}, err
 	}
 	item.MaxActiveTasks = nullableInt64Ptr(maxActiveTasks)
+	item.Schedulable = schedulable != 0
+	item.MaintenanceEnabled = maintenanceEnabled != 0
+	item.MaintenanceStartsAt = nullString(maintenanceStartsAt)
+	item.MaintenanceEndsAt = nullString(maintenanceEndsAt)
+	item.DefaultQueueID = nullString(defaultQueueID)
 	item.CreatedBy = nullString(createdBy)
 	return item, nil
 }

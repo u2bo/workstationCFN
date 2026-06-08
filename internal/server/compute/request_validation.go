@@ -3,6 +3,7 @@ package compute
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 type QueueRequest struct {
@@ -15,12 +16,20 @@ type QueueRequest struct {
 }
 
 type PoolRequest struct {
-	Name           string         `json:"name"`
-	Description    string         `json:"description"`
-	PoolType       string         `json:"pool_type"`
-	Status         string         `json:"status"`
-	MaxActiveTasks *int64         `json:"max_active_tasks"`
-	Labels         map[string]any `json:"labels"`
+	Name                string         `json:"name"`
+	Description         string         `json:"description"`
+	PoolType            string         `json:"pool_type"`
+	Status              string         `json:"status"`
+	MaxActiveTasks      *int64         `json:"max_active_tasks"`
+	Labels              map[string]any `json:"labels"`
+	Schedulable         *bool          `json:"schedulable"`
+	MaintenanceEnabled  bool           `json:"maintenance_enabled"`
+	MaintenanceStartsAt string         `json:"maintenance_starts_at"`
+	MaintenanceEndsAt   string         `json:"maintenance_ends_at"`
+	AllowedTaskTypes    []string       `json:"allowed_task_types"`
+	DefaultQueueID      string         `json:"default_queue_id"`
+	AdmissionRules      map[string]any `json:"admission_rules"`
+	ResourceMapping     map[string]any `json:"resource_mapping"`
 }
 
 type QuotaRequest struct {
@@ -104,6 +113,10 @@ func ValidatePoolRequest(req PoolRequest, current *PoolRequest) (PoolRequest, er
 	req.Description = strings.TrimSpace(req.Description)
 	req.PoolType = strings.ToLower(strings.TrimSpace(req.PoolType))
 	req.Status = strings.ToLower(strings.TrimSpace(req.Status))
+	req.MaintenanceStartsAt = strings.TrimSpace(req.MaintenanceStartsAt)
+	req.MaintenanceEndsAt = strings.TrimSpace(req.MaintenanceEndsAt)
+	req.AllowedTaskTypes = normalizeStringSlice(req.AllowedTaskTypes)
+	req.DefaultQueueID = strings.TrimSpace(req.DefaultQueueID)
 	if current != nil {
 		if req.Name == "" {
 			req.Name = current.Name
@@ -123,6 +136,27 @@ func ValidatePoolRequest(req PoolRequest, current *PoolRequest) (PoolRequest, er
 		if req.Labels == nil {
 			req.Labels = current.Labels
 		}
+		if req.Schedulable == nil {
+			req.Schedulable = current.Schedulable
+		}
+		if req.MaintenanceStartsAt == "" {
+			req.MaintenanceStartsAt = current.MaintenanceStartsAt
+		}
+		if req.MaintenanceEndsAt == "" {
+			req.MaintenanceEndsAt = current.MaintenanceEndsAt
+		}
+		if req.AllowedTaskTypes == nil {
+			req.AllowedTaskTypes = current.AllowedTaskTypes
+		}
+		if req.DefaultQueueID == "" {
+			req.DefaultQueueID = current.DefaultQueueID
+		}
+		if req.AdmissionRules == nil {
+			req.AdmissionRules = current.AdmissionRules
+		}
+		if req.ResourceMapping == nil {
+			req.ResourceMapping = current.ResourceMapping
+		}
 	}
 	if req.PoolType == "" {
 		req.PoolType = "mixed"
@@ -132,6 +166,15 @@ func ValidatePoolRequest(req PoolRequest, current *PoolRequest) (PoolRequest, er
 	}
 	if req.Labels == nil {
 		req.Labels = map[string]any{}
+	}
+	if req.Schedulable == nil {
+		req.Schedulable = boolPtr(true)
+	}
+	if req.AdmissionRules == nil {
+		req.AdmissionRules = map[string]any{}
+	}
+	if req.ResourceMapping == nil {
+		req.ResourceMapping = map[string]any{}
 	}
 	if len([]rune(req.Name)) < 2 || len([]rune(req.Name)) > 64 {
 		return req, RequestValidationError{Message: "compute pool name must be 2-64 characters"}
@@ -145,7 +188,48 @@ func ValidatePoolRequest(req PoolRequest, current *PoolRequest) (PoolRequest, er
 	if req.MaxActiveTasks != nil && *req.MaxActiveTasks <= 0 {
 		return req, RequestValidationError{Message: "max_active_tasks must be greater than 0"}
 	}
+	if req.MaintenanceEnabled {
+		startsAt, err := parseOptionalRFC3339(req.MaintenanceStartsAt)
+		if err != nil {
+			return req, RequestValidationError{Message: "maintenance_starts_at must be RFC3339"}
+		}
+		endsAt, err := parseOptionalRFC3339(req.MaintenanceEndsAt)
+		if err != nil {
+			return req, RequestValidationError{Message: "maintenance_ends_at must be RFC3339"}
+		}
+		if req.MaintenanceStartsAt != "" && req.MaintenanceEndsAt != "" && !endsAt.After(startsAt) {
+			return req, RequestValidationError{Message: "maintenance_ends_at must be after maintenance_starts_at"}
+		}
+	}
 	return req, nil
+}
+
+func normalizeStringSlice(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		key := strings.ToLower(strings.TrimSpace(value))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, key)
+	}
+	return out
+}
+
+func parseOptionalRFC3339(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, value)
+}
+
+func boolPtr(value bool) *bool {
+	return &value
 }
 
 func NormalizeQuotaRequest(req QuotaRequest) QuotaRequest {
