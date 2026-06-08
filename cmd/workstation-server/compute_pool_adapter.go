@@ -25,7 +25,7 @@ func (a *app) computePoolHandlers() servercompute.PoolHandlers {
 			return item, nil
 		},
 		CreatePool: func(ctx context.Context, actorID string, req servercompute.PoolRequest) (map[string]any, error) {
-			item, err := a.createComputePool(ctx, computePoolRequestFromDomain(req), apiUser{ID: actorID})
+			item, err := a.createComputePool(ctx, req, apiUser{ID: actorID})
 			if err != nil {
 				return nil, computePoolAPIError(err)
 			}
@@ -39,7 +39,7 @@ func (a *app) computePoolHandlers() servercompute.PoolHandlers {
 			return item, nil
 		},
 		UpdatePool: func(ctx context.Context, poolID string, req servercompute.PoolRequest) (map[string]any, error) {
-			item, err := a.updateComputePool(ctx, poolID, computePoolRequestFromDomain(req))
+			item, err := a.updateComputePool(ctx, poolID, req)
 			if err != nil {
 				return nil, computePoolAPIError(err)
 			}
@@ -147,12 +147,12 @@ func (a *app) computePoolManagement() servercompute.PoolManagement {
 	}
 }
 
-func (a *app) createComputePool(ctx context.Context, req computePoolRequest, user apiUser) (map[string]any, error) {
-	return a.computePoolManagement().CreatePool(ctx, computePoolRequestToDomain(req), user.ID)
+func (a *app) createComputePool(ctx context.Context, req servercompute.PoolRequest, user apiUser) (map[string]any, error) {
+	return a.computePoolManagement().CreatePool(ctx, req, user.ID)
 }
 
-func (a *app) updateComputePool(ctx context.Context, id string, req computePoolRequest) (map[string]any, error) {
-	return a.computePoolManagement().UpdatePool(ctx, id, computePoolRequestToDomain(req))
+func (a *app) updateComputePool(ctx context.Context, id string, req servercompute.PoolRequest) (map[string]any, error) {
+	return a.computePoolManagement().UpdatePool(ctx, id, req)
 }
 
 func (a *app) deleteComputePool(ctx context.Context, id string) error {
@@ -267,44 +267,6 @@ func computePoolFromRow(row dbq.ComputePool) map[string]any {
 		"created_by":            servershared.NullStringValue(row.CreatedBy),
 		"created_at":            iso(row.CreatedAt),
 		"updated_at":            iso(row.UpdatedAt),
-	}
-}
-
-func computePoolRequestToDomain(req computePoolRequest) servercompute.PoolRequest {
-	return servercompute.PoolRequest{
-		Name:                req.Name,
-		Description:         req.Description,
-		PoolType:            req.PoolType,
-		Status:              req.Status,
-		MaxActiveTasks:      req.MaxActiveTasks,
-		Labels:              req.Labels,
-		Schedulable:         req.Schedulable,
-		MaintenanceEnabled:  req.MaintenanceEnabled,
-		MaintenanceStartsAt: req.MaintenanceStartsAt,
-		MaintenanceEndsAt:   req.MaintenanceEndsAt,
-		AllowedTaskTypes:    req.AllowedTaskTypes,
-		DefaultQueueID:      req.DefaultQueueID,
-		AdmissionRules:      req.AdmissionRules,
-		ResourceMapping:     req.ResourceMapping,
-	}
-}
-
-func computePoolRequestFromDomain(req servercompute.PoolRequest) computePoolRequest {
-	return computePoolRequest{
-		Name:                req.Name,
-		Description:         req.Description,
-		PoolType:            req.PoolType,
-		Status:              req.Status,
-		MaxActiveTasks:      req.MaxActiveTasks,
-		Labels:              req.Labels,
-		Schedulable:         req.Schedulable,
-		MaintenanceEnabled:  req.MaintenanceEnabled,
-		MaintenanceStartsAt: req.MaintenanceStartsAt,
-		MaintenanceEndsAt:   req.MaintenanceEndsAt,
-		AllowedTaskTypes:    req.AllowedTaskTypes,
-		DefaultQueueID:      req.DefaultQueueID,
-		AdmissionRules:      req.AdmissionRules,
-		ResourceMapping:     req.ResourceMapping,
 	}
 }
 
