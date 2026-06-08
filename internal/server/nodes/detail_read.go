@@ -19,41 +19,44 @@ type NodePoolSummary struct {
 }
 
 type NodeView struct {
-	ID                 string
-	Name               string
-	Hostname           string
-	IP                 string
-	OS                 string
-	OSVersion          string
-	Arch               string
-	NodeType           string
-	NodeRole           string
-	PoolID             string
-	PoolName           string
-	Status             string
-	SchedulingState    string
-	IsolationReason    string
-	IsolatedAt         *string
-	IsolatedBy         string
-	Labels             map[string]any
-	K8sNodeName        string
-	K8sReady           bool
-	SchedulerStatus    map[string]any
-	Onboarding         map[string]any
-	AgentVersion       string
-	AgentOnline        bool
-	AcceleratorSummary map[string]any
-	ResourceSummary    map[string]any
-	DockerStatus       string
-	RuntimeInfo        string
-	ServiceCount       int64
-	LastHeartbeatAt    *string
-	CreatedAt          string
-	UpdatedAt          string
-	Accelerators       []map[string]any
-	Diagnostics        []map[string]any
-	Services           any
-	Events             any
+	ID                      string
+	Name                    string
+	Hostname                string
+	IP                      string
+	OS                      string
+	OSVersion               string
+	Arch                    string
+	NodeType                string
+	NodeRole                string
+	PoolID                  string
+	PoolName                string
+	Status                  string
+	SchedulingState         string
+	IsolationReason         string
+	IsolatedAt              *string
+	IsolatedBy              string
+	Labels                  map[string]any
+	K8sNodeName             string
+	K8sReady                bool
+	SchedulerStatus         map[string]any
+	Onboarding              map[string]any
+	AgentVersion            string
+	AgentOnline             bool
+	AcceleratorSummary      map[string]any
+	ResourceSummary         map[string]any
+	DockerStatus            string
+	RuntimeInfo             string
+	ServiceCount            int64
+	LastHeartbeatAt         *string
+	CreatedAt               string
+	UpdatedAt               string
+	Accelerators            []map[string]any
+	Diagnostics             []map[string]any
+	HardwareTopologySummary map[string]any
+	NetworkInterfaces       []map[string]any
+	DeviceLinks             []map[string]any
+	Services                any
+	Events                  any
 }
 
 type NodeRead struct {
@@ -65,6 +68,9 @@ type NodeRead struct {
 	MetricSummary              func(string) map[string]any
 	Accelerators               func(string) []map[string]any
 	Diagnostics                func(string) []map[string]any
+	HardwareTopologySummary    func(string) map[string]any
+	NetworkInterfaces          func(string) []map[string]any
+	DeviceLinks                func(string) []map[string]any
 	Services                   func(string) any
 	SchedulerStatus            func(NodeRecord, SchedulerCheckResult) map[string]any
 }
@@ -157,6 +163,9 @@ func (r NodeRead) Build(row NodeRecord, includeDetail bool, check SchedulerCheck
 	}
 	if includeDetail {
 		view.Diagnostics = r.diagnostics(row.ID)
+		view.HardwareTopologySummary = r.hardwareTopologySummary(row.ID)
+		view.NetworkInterfaces = r.networkInterfaces(row.ID)
+		view.DeviceLinks = r.deviceLinks(row.ID)
 		view.DockerStatus, view.RuntimeInfo = RuntimeSummary(view.Diagnostics)
 		view.Services = r.services(row.ID)
 		view.Events = []any{}
@@ -273,6 +282,27 @@ func (r NodeRead) diagnostics(nodeID string) []map[string]any {
 		return []map[string]any{}
 	}
 	return r.Diagnostics(nodeID)
+}
+
+func (r NodeRead) hardwareTopologySummary(nodeID string) map[string]any {
+	if r.HardwareTopologySummary == nil {
+		return map[string]any{}
+	}
+	return r.HardwareTopologySummary(nodeID)
+}
+
+func (r NodeRead) networkInterfaces(nodeID string) []map[string]any {
+	if r.NetworkInterfaces == nil {
+		return []map[string]any{}
+	}
+	return r.NetworkInterfaces(nodeID)
+}
+
+func (r NodeRead) deviceLinks(nodeID string) []map[string]any {
+	if r.DeviceLinks == nil {
+		return []map[string]any{}
+	}
+	return r.DeviceLinks(nodeID)
 }
 
 func (r NodeRead) services(nodeID string) any {

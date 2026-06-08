@@ -188,3 +188,73 @@ func TestListNodeDiagnosticsReturnsRecentChecksWithRawJSON(t *testing.T) {
 		t.Fatalf("unexpected diagnostic raw json: %+v", got[0].Raw)
 	}
 }
+
+func TestLatestHardwareTopologySummaryReturnsSnapshot(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+	seedAgentReportNode(t, sqlDB)
+	stmts := []string{
+		`INSERT INTO node_hardware_topology_snapshots (id, node_id, status, summary_json, raw_json, collector_version, collected_at, created_at) VALUES ('topo_old', 'node_1', 'partial', '{"numa_node_count":1}', '{}', '0.1.0', 1000, 1000)`,
+		`INSERT INTO node_hardware_topology_snapshots (id, node_id, status, summary_json, raw_json, collector_version, collected_at, created_at) VALUES ('topo_new', 'node_1', 'ok', '{"numa_node_count":2,"network_interface_count":1}', '{}', '0.1.1', 2000, 2000)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatalf("seed topology snapshot: %v", err)
+		}
+	}
+
+	got, ok, err := LatestHardwareTopologySummary(sqlDB, "node_1")
+	if err != nil {
+		t.Fatalf("latest hardware topology summary: %v", err)
+	}
+	if !ok {
+		t.Fatal("expected latest hardware topology summary")
+	}
+	if got["status"] != "ok" || got["collector_version"] != "0.1.1" || got["numa_node_count"] != float64(2) || got["network_interface_count"] != float64(1) {
+		t.Fatalf("unexpected hardware topology summary: %+v", got)
+	}
+	if got["last_collected_at"] == "" {
+		t.Fatalf("expected last_collected_at in topology summary: %+v", got)
+	}
+}
+
+func TestListNodeNetworkInterfacesReturnsLatestInventory(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+	seedAgentReportNode(t, sqlDB)
+	if _, err := sqlDB.Exec(`INSERT INTO node_network_interfaces (id, node_id, name, mac_address, ips_json, status, speed_mbps, duplex, mtu, driver, pci_bus_id, numa_node, rx_bytes, tx_bytes, rdma_capable, capabilities_json, collected_at, updated_at) VALUES ('nif_1', 'node_1', 'eth0', 'aa:bb:cc:dd:ee:ff', '["10.0.0.10"]', 'up', 25000, 'full', 1500, 'mlx5_core', '00000000:b1:00.0', 0, 1234, 5678, 1, '{"rdma":"ok"}', 2000, 2000)`); err != nil {
+		t.Fatalf("seed network interface: %v", err)
+	}
+
+	got, err := ListNodeNetworkInterfaces(sqlDB, "node_1")
+	if err != nil {
+		t.Fatalf("list node network interfaces: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected one network interface, got %+v", got)
+	}
+	item := got[0]
+	ips, _ := item["ips"].([]string)
+	if item["name"] != "eth0" || item["speed_mbps"] != int64(25000) || item["pci_bus_id"] != "00000000:b1:00.0" || item["rdma_capable"] != true || len(ips) != 1 || ips[0] != "10.0.0.10" {
+		t.Fatalf("unexpected network interface: %+v", item)
+	}
+}
+
+func TestListNodeDeviceLinksReturnsRelations(t *testing.T) {
+	sqlDB := newAgentReportStoreTestDB(t)
+	seedAgentReportNode(t, sqlDB)
+	if _, err := sqlDB.Exec(`INSERT INTO node_device_links (id, node_id, source_type, source_id, target_type, target_id, relation_type, distance_score, status, evidence_json, collected_at, updated_at) VALUES ('link_1', 'node_1', 'accelerator', 'GPU-1', 'network_interface', 'eth0', 'same_numa_node', 10, 'ok', '{"numa_node":0}', 2000, 2000)`); err != nil {
+		t.Fatalf("seed device link: %v", err)
+	}
+
+	got, err := ListNodeDeviceLinks(sqlDB, "node_1")
+	if err != nil {
+		t.Fatalf("list node device links: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected one device link, got %+v", got)
+	}
+	item := got[0]
+	evidence, _ := item["evidence"].(map[string]any)
+	if item["source_id"] != "GPU-1" || item["relation_type"] != "same_numa_node" || item["distance_score"] != int64(10) || evidence["numa_node"] != float64(0) {
+		t.Fatalf("unexpected device link: %+v", item)
+	}
+}

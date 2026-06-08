@@ -164,6 +164,112 @@ func LatestNodeMetric(sqlDB *sql.DB, nodeID string) (NodeMetricRecord, bool, err
 	return item, true, nil
 }
 
+func LatestHardwareTopologySummary(sqlDB *sql.DB, nodeID string) (map[string]any, bool, error) {
+	var status string
+	var summaryJSON, collectorVersion sql.NullString
+	var collectedAt sql.NullInt64
+	err := sqlDB.QueryRow(`SELECT status, summary_json, collector_version, collected_at FROM node_hardware_topology_snapshots WHERE node_id=? ORDER BY collected_at DESC LIMIT 1`, nodeID).Scan(&status, &summaryJSON, &collectorVersion, &collectedAt)
+	if err == sql.ErrNoRows {
+		return map[string]any{}, false, nil
+	}
+	if err != nil {
+		return map[string]any{}, false, err
+	}
+	summary := map[string]any{}
+	if summaryJSON.Valid && strings.TrimSpace(summaryJSON.String) != "" {
+		if err := json.Unmarshal([]byte(summaryJSON.String), &summary); err != nil {
+			return map[string]any{}, false, err
+		}
+	}
+	summary["status"] = status
+	summary["collector_version"] = nullString(collectorVersion)
+	if collectedAt.Valid {
+		summary["collected_at"] = collectedAt.Int64
+		summary["last_collected_at"] = isoMillis(collectedAt.Int64)
+	}
+	return summary, true, nil
+}
+
+func ListNodeNetworkInterfaces(sqlDB *sql.DB, nodeID string) ([]map[string]any, error) {
+	rows, err := sqlDB.Query(`SELECT id, name, mac_address, ips_json, status, speed_mbps, duplex, mtu, driver, pci_bus_id, numa_node, rx_bytes, tx_bytes, rdma_capable, capabilities_json, collected_at, updated_at FROM node_network_interfaces WHERE node_id=? ORDER BY name`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, name, status string
+		var macAddress, ipsJSON, duplex, driver, pciBusID, capabilitiesJSON sql.NullString
+		var speedMbps, mtu, numaNode, rxBytes, txBytes, rdmaCapable, collectedAt, updatedAt sql.NullInt64
+		if err := rows.Scan(&id, &name, &macAddress, &ipsJSON, &status, &speedMbps, &duplex, &mtu, &driver, &pciBusID, &numaNode, &rxBytes, &txBytes, &rdmaCapable, &capabilitiesJSON, &collectedAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		ips, err := stringSliceFromJSON(ipsJSON)
+		if err != nil {
+			return nil, err
+		}
+		capabilities, err := mapFromJSON(capabilitiesJSON)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, map[string]any{
+			"id":           id,
+			"name":         name,
+			"mac_address":  nullString(macAddress),
+			"ips":          ips,
+			"status":       status,
+			"speed_mbps":   int64PtrValue(nullableInt64Ptr(speedMbps)),
+			"duplex":       nullString(duplex),
+			"mtu":          int64PtrValue(nullableInt64Ptr(mtu)),
+			"driver":       nullString(driver),
+			"pci_bus_id":   nullString(pciBusID),
+			"numa_node":    int64PtrValue(nullableInt64Ptr(numaNode)),
+			"rx_bytes":     int64PtrValue(nullableInt64Ptr(rxBytes)),
+			"tx_bytes":     int64PtrValue(nullableInt64Ptr(txBytes)),
+			"rdma_capable": rdmaCapable.Valid && rdmaCapable.Int64 == 1,
+			"capabilities": capabilities,
+			"collected_at": nullInt(collectedAt),
+			"updated_at":   nullInt(updatedAt),
+		})
+	}
+	return items, rows.Err()
+}
+
+func ListNodeDeviceLinks(sqlDB *sql.DB, nodeID string) ([]map[string]any, error) {
+	rows, err := sqlDB.Query(`SELECT id, source_type, source_id, target_type, target_id, relation_type, distance_score, status, evidence_json, collected_at, updated_at FROM node_device_links WHERE node_id=? ORDER BY source_type, source_id, target_type, target_id, relation_type`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, sourceType, sourceID, targetType, targetID, relationType, status string
+		var distanceScore, collectedAt, updatedAt sql.NullInt64
+		var evidenceJSON sql.NullString
+		if err := rows.Scan(&id, &sourceType, &sourceID, &targetType, &targetID, &relationType, &distanceScore, &status, &evidenceJSON, &collectedAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		evidence, err := mapFromJSON(evidenceJSON)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, map[string]any{
+			"id":             id,
+			"source_type":    sourceType,
+			"source_id":      sourceID,
+			"target_type":    targetType,
+			"target_id":      targetID,
+			"relation_type":  relationType,
+			"distance_score": int64PtrValue(nullableInt64Ptr(distanceScore)),
+			"status":         status,
+			"evidence":       evidence,
+			"collected_at":   nullInt(collectedAt),
+			"updated_at":     nullInt(updatedAt),
+		})
+	}
+	return items, rows.Err()
+}
+
 func LatestNodeResourceAverages(sqlDB *sql.DB) (NodeResourceAverages, error) {
 	rows, err := sqlDB.Query(`
 SELECT cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes
@@ -208,6 +314,28 @@ WHERE metric.id = (
 		AvgMemoryUsage: roundedAveragePtr(memoryTotal, memoryCount),
 		AvgDiskUsage:   roundedAveragePtr(diskTotal, diskCount),
 	}, nil
+}
+
+func stringSliceFromJSON(value sql.NullString) ([]string, error) {
+	if !value.Valid || strings.TrimSpace(value.String) == "" {
+		return []string{}, nil
+	}
+	result := []string{}
+	if err := json.Unmarshal([]byte(value.String), &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func mapFromJSON(value sql.NullString) (map[string]any, error) {
+	if !value.Valid || strings.TrimSpace(value.String) == "" {
+		return map[string]any{}, nil
+	}
+	result := map[string]any{}
+	if err := json.Unmarshal([]byte(value.String), &result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func NodeSummaryByID(sqlDB *sql.DB, nodeID string) (NodeSummaryRecord, bool, error) {

@@ -73,6 +73,24 @@ func TestNodeReadBuildAssemblesSummaryAndDetail(t *testing.T) {
 			}
 			return []map[string]any{{"id": "svc_1"}}
 		},
+		HardwareTopologySummary: func(nodeID string) map[string]any {
+			if nodeID != "node_1" {
+				t.Fatalf("unexpected topology summary node id: %q", nodeID)
+			}
+			return map[string]any{"status": "ok", "numa_node_count": float64(2)}
+		},
+		NetworkInterfaces: func(nodeID string) []map[string]any {
+			if nodeID != "node_1" {
+				t.Fatalf("unexpected network interface node id: %q", nodeID)
+			}
+			return []map[string]any{{"name": "eth0", "speed_mbps": int64(25000)}}
+		},
+		DeviceLinks: func(nodeID string) []map[string]any {
+			if nodeID != "node_1" {
+				t.Fatalf("unexpected device link node id: %q", nodeID)
+			}
+			return []map[string]any{{"relation_type": "same_numa_node"}}
+		},
 		SchedulerStatus: SchedulerStatusForNode,
 	}
 
@@ -135,6 +153,9 @@ func TestNodeReadBuildAssemblesSummaryAndDetail(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Services, []map[string]any{{"id": "svc_1"}}) {
 		t.Fatalf("unexpected services: %+v", got.Services)
+	}
+	if got.HardwareTopologySummary["status"] != "ok" || len(got.NetworkInterfaces) != 1 || len(got.DeviceLinks) != 1 {
+		t.Fatalf("unexpected topology detail fields: summary=%+v nics=%+v links=%+v", got.HardwareTopologySummary, got.NetworkInterfaces, got.DeviceLinks)
 	}
 	if !reflect.DeepEqual(got.Events, []any{}) {
 		t.Fatalf("unexpected events: %+v", got.Events)

@@ -49,8 +49,11 @@ func (a *app) nodeRead() servernodes.NodeRead {
 		MetricSummary: func(nodeID string) map[string]any {
 			return servernodes.NodeMetricMap(a.latestNodeMetric(nodeID))
 		},
-		Accelerators: a.nodeAccelerators,
-		Diagnostics:  a.nodeDiagnostics,
+		Accelerators:            a.nodeAccelerators,
+		Diagnostics:             a.nodeDiagnostics,
+		HardwareTopologySummary: a.nodeHardwareTopologySummary,
+		NetworkInterfaces:       a.nodeNetworkInterfaces,
+		DeviceLinks:             a.nodeDeviceLinks,
 		Services: func(nodeID string) any {
 			return a.servicesForNode(nodeID)
 		},
@@ -99,6 +102,30 @@ func (a *app) nodeDiagnostics(nodeID string) []map[string]any {
 	items := []map[string]any{}
 	for _, record := range records {
 		items = append(items, servernodes.NodeDiagnosticRecordMap(record))
+	}
+	return items
+}
+
+func (a *app) nodeHardwareTopologySummary(nodeID string) map[string]any {
+	summary, ok, err := servernodes.LatestHardwareTopologySummary(a.sqlDB, nodeID)
+	if err != nil || !ok {
+		return map[string]any{}
+	}
+	return summary
+}
+
+func (a *app) nodeNetworkInterfaces(nodeID string) []map[string]any {
+	items, err := servernodes.ListNodeNetworkInterfaces(a.sqlDB, nodeID)
+	if err != nil {
+		return []map[string]any{}
+	}
+	return items
+}
+
+func (a *app) nodeDeviceLinks(nodeID string) []map[string]any {
+	items, err := servernodes.ListNodeDeviceLinks(a.sqlDB, nodeID)
+	if err != nil {
+		return []map[string]any{}
 	}
 	return items
 }
