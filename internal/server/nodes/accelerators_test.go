@@ -57,3 +57,22 @@ func TestAcceleratorSummarySingleUnknownType(t *testing.T) {
 		t.Fatalf("unexpected unknown summary: %+v", got)
 	}
 }
+
+func TestAcceleratorSummaryAddsThermalAndPowerWarnings(t *testing.T) {
+	got := AcceleratorSummary([]map[string]any{
+		{
+			"type":                "gpu",
+			"temperature_celsius": 89.0,
+			"power_watts":         410.0,
+			"power_limit_watts":   450.0,
+		},
+	}, []string{"RTX 4090"})
+
+	if got["thermal_status"] != "critical" || got["power_status"] != "warning" {
+		t.Fatalf("expected thermal and power warning statuses, got %+v", got)
+	}
+	warnings, ok := got["warnings"].([]string)
+	if !ok || len(warnings) < 2 {
+		t.Fatalf("expected warning messages, got %+v", got["warnings"])
+	}
+}

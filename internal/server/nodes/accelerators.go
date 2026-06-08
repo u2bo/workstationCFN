@@ -17,6 +17,10 @@ func AcceleratorSummary(accelerators []map[string]any, models []string) map[stri
 		"memory_total_bytes":      nil,
 		"memory_used_bytes":       nil,
 		"max_temperature_celsius": nil,
+		"thermal_status":          "unknown",
+		"power_status":            "unknown",
+		"warning_count":           0,
+		"warnings":                []string{},
 	}
 	if len(accelerators) == 0 {
 		return summary
@@ -31,6 +35,8 @@ func AcceleratorSummary(accelerators []map[string]any, models []string) map[stri
 	utilizationCount := 0
 	maxTemperature := 0.0
 	hasTemperature := false
+	maxPowerRatio := 0.0
+	hasPowerRatio := false
 
 	for _, accelerator := range accelerators {
 		accType := strings.ToLower(strings.TrimSpace(stringValue(accelerator["type"])))
@@ -62,6 +68,15 @@ func AcceleratorSummary(accelerators []map[string]any, models []string) map[stri
 				hasTemperature = true
 			}
 		}
+		powerWatts, hasPowerWatts := toFloat(accelerator["power_watts"])
+		powerLimitWatts, hasPowerLimitWatts := toFloat(accelerator["power_limit_watts"])
+		if hasPowerWatts && hasPowerLimitWatts && powerLimitWatts > 0 {
+			ratio := powerWatts / powerLimitWatts
+			if !hasPowerRatio || ratio > maxPowerRatio {
+				maxPowerRatio = ratio
+				hasPowerRatio = true
+			}
+		}
 	}
 
 	if len(types) == 1 {
@@ -83,7 +98,59 @@ func AcceleratorSummary(accelerators []map[string]any, models []string) map[stri
 	if hasTemperature {
 		summary["max_temperature_celsius"] = maxTemperature
 	}
+	warnings := acceleratorWarnings(maxTemperature, hasTemperature, maxPowerRatio, hasPowerRatio)
+	summary["warnings"] = warnings
+	summary["warning_count"] = len(warnings)
+	if hasTemperature {
+		summary["thermal_status"] = thermalStatus(maxTemperature)
+	}
+	if hasPowerRatio {
+		summary["power_status"] = powerStatus(maxPowerRatio)
+	}
 	return summary
+}
+
+func acceleratorWarnings(maxTemperature float64, hasTemperature bool, maxPowerRatio float64, hasPowerRatio bool) []string {
+	warnings := []string{}
+	if hasTemperature {
+		switch thermalStatus(maxTemperature) {
+		case "critical":
+			warnings = append(warnings, "GPU temperature is critical")
+		case "warning":
+			warnings = append(warnings, "GPU temperature is high")
+		}
+	}
+	if hasPowerRatio {
+		switch powerStatus(maxPowerRatio) {
+		case "critical":
+			warnings = append(warnings, "GPU power draw reached its configured limit")
+		case "warning":
+			warnings = append(warnings, "GPU power draw is near its configured limit")
+		}
+	}
+	return warnings
+}
+
+func thermalStatus(maxTemperature float64) string {
+	switch {
+	case maxTemperature >= 88:
+		return "critical"
+	case maxTemperature >= 80:
+		return "warning"
+	default:
+		return "normal"
+	}
+}
+
+func powerStatus(maxPowerRatio float64) string {
+	switch {
+	case maxPowerRatio >= 1:
+		return "critical"
+	case maxPowerRatio >= 0.9:
+		return "warning"
+	default:
+		return "normal"
+	}
 }
 
 func toFloat(value any) (float64, bool) {

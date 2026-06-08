@@ -26,8 +26,9 @@ func TestHandleDashboardOverviewBuildsOperationalSummary(t *testing.T) {
 		`INSERT INTO node_metrics (id, node_id, cpu_usage_percent, memory_total_bytes, memory_used_bytes, disk_total_bytes, disk_used_bytes, collected_at, created_at) VALUES ('m2', 'node_2', 80, 2000, 500, 1000, 500, 3000, 3000)`,
 		`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, driver_version, runtime_version, created_at, updated_at) VALUES ('gpu_1', 'node_1', 'nvidia_gpu', 'NVIDIA', 'RTX 4090', 0, 'GPU-1', 8192, '555.42', 'cuda-12.4', 1000, 1000)`,
 		`INSERT INTO accelerators (id, node_id, type, vendor, model, device_index, uuid, memory_total_bytes, driver_version, runtime_version, created_at, updated_at) VALUES ('npu_1', 'node_2', 'ascend_npu', 'Huawei', 'Ascend', 0, 'NPU-1', 16384, '1.0', 'cann-8', 1000, 1000)`,
-		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES ('gpu_1_metric', 'gpu_1', 'node_1', 68, 4096, 72, 250, 2000, 2000)`,
-		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, collected_at, created_at) VALUES ('npu_1_metric', 'npu_1', 'node_2', 55, 2048, 65, 180, 2000, 2000)`,
+		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, power_limit_watts, collected_at, created_at) VALUES ('gpu_1_metric', 'gpu_1', 'node_1', 68, 4096, 89, 410, 450, 2000, 2000)`,
+		`INSERT INTO accelerator_metrics (id, accelerator_id, node_id, utilization_percent, memory_used_bytes, temperature_celsius, power_watts, power_limit_watts, collected_at, created_at) VALUES ('npu_1_metric', 'npu_1', 'node_2', 55, 2048, 65, 180, 250, 2000, 2000)`,
+		`INSERT INTO node_hardware_topology_snapshots (id, node_id, status, summary_json, raw_json, collector_version, collected_at, created_at) VALUES ('topo_1', 'node_2', 'failed', '{"warnings":["lspci failed"]}', '{}', '0.1.0', 2000, 2000)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := sqlDB.Exec(stmt); err != nil {
@@ -81,8 +82,14 @@ func TestHandleDashboardOverviewBuildsOperationalSummary(t *testing.T) {
 	if acceleratorSummary["gpu_total"].(float64) != 1 || acceleratorSummary["gpu_available"].(float64) != 1 || acceleratorSummary["npu_total"].(float64) != 1 {
 		t.Fatalf("unexpected accelerator totals: %+v", acceleratorSummary)
 	}
-	if acceleratorSummary["avg_gpu_utilization"].(float64) != 68 || acceleratorSummary["avg_gpu_memory_utilization"].(float64) != 50 || acceleratorSummary["max_temperature_celsius"].(float64) != 72 {
+	if acceleratorSummary["avg_gpu_utilization"].(float64) != 68 || acceleratorSummary["avg_gpu_memory_utilization"].(float64) != 50 || acceleratorSummary["max_temperature_celsius"].(float64) != 89 {
 		t.Fatalf("unexpected accelerator utilization summary: %+v", acceleratorSummary)
+	}
+	if acceleratorSummary["thermal_status"] != "critical" || acceleratorSummary["power_status"] != "warning" || acceleratorSummary["hardware_topology_status"] != "failed" {
+		t.Fatalf("expected hardware warning summary, got %+v", acceleratorSummary)
+	}
+	if acceleratorSummary["warning_count"].(float64) < 3 {
+		t.Fatalf("expected warning count in accelerator summary: %+v", acceleratorSummary)
 	}
 
 	recentTasks := envelope.Data["recent_tasks"].([]any)
@@ -100,6 +107,13 @@ func TestHandleDashboardOverviewBuildsOperationalSummary(t *testing.T) {
 	incidents := envelope.Data["incidents"].([]any)
 	if len(incidents) == 0 {
 		t.Fatalf("expected incidents in dashboard payload: %+v", envelope.Data)
+	}
+	encodedIncidents, err := json.Marshal(incidents)
+	if err != nil {
+		t.Fatalf("encode incidents: %v", err)
+	}
+	if !strings.Contains(string(encodedIncidents), "硬件资源风险") {
+		t.Fatalf("expected hardware warning incident, got %+v", incidents)
 	}
 }
 
@@ -161,6 +175,12 @@ func newDashboardOverviewTestDB(t *testing.T) *sql.DB {
   device_index INTEGER,
   uuid TEXT,
   memory_total_bytes INTEGER,
+  pci_bus_id TEXT,
+  numa_node INTEGER,
+  vbios_version TEXT,
+  compute_mode TEXT,
+  mig_mode TEXT,
+  topology_json TEXT NOT NULL DEFAULT '{}',
   driver_version TEXT,
   runtime_version TEXT,
   created_at INTEGER NOT NULL,
@@ -174,6 +194,19 @@ func newDashboardOverviewTestDB(t *testing.T) *sql.DB {
   memory_used_bytes INTEGER,
   temperature_celsius REAL,
   power_watts REAL,
+  fan_speed_percent REAL,
+  power_limit_watts REAL,
+  energy_joules REAL,
+  collected_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+		`CREATE TABLE node_hardware_topology_snapshots (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  raw_json TEXT NOT NULL DEFAULT '{}',
+  collector_version TEXT,
   collected_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 )`,

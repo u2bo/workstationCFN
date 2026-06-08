@@ -81,6 +81,7 @@ export function DashboardPage({ navigate }: { navigate: (next: string) => void }
         <MetricCard title="平均磁盘" value={metricPercent(resourceSummary, "avg_disk_usage")} />
         <MetricCard title="GPU 利用率" value={metricPercent(acceleratorSummary, "avg_gpu_utilization")} />
         <MetricCard title="GPU / NPU" value={`${metricCount(acceleratorSummary, "gpu_total")} / ${metricCount(acceleratorSummary, "npu_total")}`} />
+        <MetricCard title="硬件风险" value={metricCount(acceleratorSummary, "warning_count")} />
       </div>
       <div className="dashboard-main-grid">
         <div className="dashboard-left-column">

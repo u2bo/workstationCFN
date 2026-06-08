@@ -9,6 +9,12 @@ function readDashboardPage() {
   return fs.readFileSync(pagePath, "utf8");
 }
 
+test("dashboard surfaces hardware resource warning count", () => {
+  const source = readDashboardPage();
+  assert.match(source, /warning_count/);
+  assert.match(source, /硬件风险/);
+});
+
 test("dashboard online node metric is derived from current node list instead of stale summary fallback", () => {
   const source = readDashboardPage();
   assert.match(source, /const onlineNodeCount\s*=\s*nodes\.filter\(\(item\)\s*=>\s*item\.status\s*===\s*"online"\)\.length/);

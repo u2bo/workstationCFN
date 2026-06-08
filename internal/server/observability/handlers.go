@@ -156,6 +156,8 @@ func (h Handlers) HandleDashboardOverview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	now := h.now(r.Context())
+	acceleratorSummary := dashboardAcceleratorSummary(h.DB, snapshot.Nodes)
+	incidents := appendHardwareWarningIncident(dashboardIncidentResponses(snapshot, now), acceleratorSummary, now)
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"control_plane": map[string]any{
@@ -165,9 +167,9 @@ func (h Handlers) HandleDashboardOverview(w http.ResponseWriter, r *http.Request
 		},
 		"node_health":         dashboardStatusCounts(len(snapshot.Nodes), dashboardNodeStatuses(snapshot.Nodes)),
 		"service_health":      dashboardStatusCounts(len(snapshot.Services), dashboardServiceStatuses(snapshot.Services)),
-		"accelerator_summary": dashboardAcceleratorSummary(h.DB, snapshot.Nodes),
+		"accelerator_summary": acceleratorSummary,
 		"resource_summary":    dashboardResourceSummary(h.DB),
-		"incidents":           dashboardIncidentResponses(snapshot, now),
+		"incidents":           incidents,
 		"node_summaries":      []any{},
 		"service_summaries":   []any{},
 		"recent_tasks":        dashboardRecentTasks(snapshot),
