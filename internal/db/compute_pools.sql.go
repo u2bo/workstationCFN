@@ -23,21 +23,32 @@ func (q *Queries) CountComputePoolNodes(ctx context.Context, poolID string) (int
 
 const createComputePool = `-- name: CreateComputePool :exec
 INSERT INTO compute_pools (
-  id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  id, name, description, pool_type, status, max_active_tasks, labels_json,
+  schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+  allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+  created_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateComputePoolParams struct {
-	ID             string         `db:"id" json:"id"`
-	Name           string         `db:"name" json:"name"`
-	Description    string         `db:"description" json:"description"`
-	PoolType       string         `db:"pool_type" json:"pool_type"`
-	Status         string         `db:"status" json:"status"`
-	MaxActiveTasks sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
-	LabelsJson     string         `db:"labels_json" json:"labels_json"`
-	CreatedBy      sql.NullString `db:"created_by" json:"created_by"`
-	CreatedAt      int64          `db:"created_at" json:"created_at"`
-	UpdatedAt      int64          `db:"updated_at" json:"updated_at"`
+	ID                   string         `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
+	CreatedBy            sql.NullString `db:"created_by" json:"created_by"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
 }
 
 func (q *Queries) CreateComputePool(ctx context.Context, arg CreateComputePoolParams) error {
@@ -49,6 +60,14 @@ func (q *Queries) CreateComputePool(ctx context.Context, arg CreateComputePoolPa
 		arg.Status,
 		arg.MaxActiveTasks,
 		arg.LabelsJson,
+		arg.Schedulable,
+		arg.MaintenanceEnabled,
+		arg.MaintenanceStartsAt,
+		arg.MaintenanceEndsAt,
+		arg.AllowedTaskTypesJson,
+		arg.DefaultQueueID,
+		arg.AdmissionRulesJson,
+		arg.ResourceMappingJson,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -67,14 +86,38 @@ func (q *Queries) DeleteComputePool(ctx context.Context, id string) error {
 }
 
 const getComputePool = `-- name: GetComputePool :one
-SELECT id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
+SELECT id, name, description, pool_type, status, max_active_tasks, labels_json,
+       schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+       allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+       created_by, created_at, updated_at
 FROM compute_pools
 WHERE id = ?
 `
 
-func (q *Queries) GetComputePool(ctx context.Context, id string) (ComputePool, error) {
+type GetComputePoolRow struct {
+	ID                   string         `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
+	CreatedBy            sql.NullString `db:"created_by" json:"created_by"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetComputePool(ctx context.Context, id string) (GetComputePoolRow, error) {
 	row := q.db.QueryRowContext(ctx, getComputePool, id)
-	var i ComputePool
+	var i GetComputePoolRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -83,6 +126,14 @@ func (q *Queries) GetComputePool(ctx context.Context, id string) (ComputePool, e
 		&i.Status,
 		&i.MaxActiveTasks,
 		&i.LabelsJson,
+		&i.Schedulable,
+		&i.MaintenanceEnabled,
+		&i.MaintenanceStartsAt,
+		&i.MaintenanceEndsAt,
+		&i.AllowedTaskTypesJson,
+		&i.DefaultQueueID,
+		&i.AdmissionRulesJson,
+		&i.ResourceMappingJson,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -91,15 +142,39 @@ func (q *Queries) GetComputePool(ctx context.Context, id string) (ComputePool, e
 }
 
 const getComputePoolForNode = `-- name: GetComputePoolForNode :one
-SELECT cp.id, cp.name, cp.description, cp.pool_type, cp.status, cp.max_active_tasks, cp.labels_json, cp.created_by, cp.created_at, cp.updated_at
+SELECT cp.id, cp.name, cp.description, cp.pool_type, cp.status, cp.max_active_tasks, cp.labels_json,
+       cp.schedulable, cp.maintenance_enabled, cp.maintenance_starts_at, cp.maintenance_ends_at,
+       cp.allowed_task_types_json, cp.default_queue_id, cp.admission_rules_json, cp.resource_mapping_json,
+       cp.created_by, cp.created_at, cp.updated_at
 FROM compute_pool_nodes cpn
 JOIN compute_pools cp ON cp.id = cpn.pool_id
 WHERE cpn.node_id = ?
 `
 
-func (q *Queries) GetComputePoolForNode(ctx context.Context, nodeID string) (ComputePool, error) {
+type GetComputePoolForNodeRow struct {
+	ID                   string         `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
+	CreatedBy            sql.NullString `db:"created_by" json:"created_by"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetComputePoolForNode(ctx context.Context, nodeID string) (GetComputePoolForNodeRow, error) {
 	row := q.db.QueryRowContext(ctx, getComputePoolForNode, nodeID)
-	var i ComputePool
+	var i GetComputePoolForNodeRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -108,6 +183,14 @@ func (q *Queries) GetComputePoolForNode(ctx context.Context, nodeID string) (Com
 		&i.Status,
 		&i.MaxActiveTasks,
 		&i.LabelsJson,
+		&i.Schedulable,
+		&i.MaintenanceEnabled,
+		&i.MaintenanceStartsAt,
+		&i.MaintenanceEndsAt,
+		&i.AllowedTaskTypesJson,
+		&i.DefaultQueueID,
+		&i.AdmissionRulesJson,
+		&i.ResourceMappingJson,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -202,20 +285,44 @@ func (q *Queries) ListComputePoolNodes(ctx context.Context, poolID string) ([]Li
 }
 
 const listComputePools = `-- name: ListComputePools :many
-SELECT id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at
+SELECT id, name, description, pool_type, status, max_active_tasks, labels_json,
+       schedulable, maintenance_enabled, maintenance_starts_at, maintenance_ends_at,
+       allowed_task_types_json, default_queue_id, admission_rules_json, resource_mapping_json,
+       created_by, created_at, updated_at
 FROM compute_pools
 ORDER BY created_at ASC, name ASC
 `
 
-func (q *Queries) ListComputePools(ctx context.Context) ([]ComputePool, error) {
+type ListComputePoolsRow struct {
+	ID                   string         `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
+	CreatedBy            sql.NullString `db:"created_by" json:"created_by"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ListComputePools(ctx context.Context) ([]ListComputePoolsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listComputePools)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ComputePool{}
+	items := []ListComputePoolsRow{}
 	for rows.Next() {
-		var i ComputePool
+		var i ListComputePoolsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -224,6 +331,14 @@ func (q *Queries) ListComputePools(ctx context.Context) ([]ComputePool, error) {
 			&i.Status,
 			&i.MaxActiveTasks,
 			&i.LabelsJson,
+			&i.Schedulable,
+			&i.MaintenanceEnabled,
+			&i.MaintenanceStartsAt,
+			&i.MaintenanceEndsAt,
+			&i.AllowedTaskTypesJson,
+			&i.DefaultQueueID,
+			&i.AdmissionRulesJson,
+			&i.ResourceMappingJson,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -274,19 +389,35 @@ SET name = ?,
     status = ?,
     max_active_tasks = ?,
     labels_json = ?,
+    schedulable = ?,
+    maintenance_enabled = ?,
+    maintenance_starts_at = ?,
+    maintenance_ends_at = ?,
+    allowed_task_types_json = ?,
+    default_queue_id = ?,
+    admission_rules_json = ?,
+    resource_mapping_json = ?,
     updated_at = ?
 WHERE id = ?
 `
 
 type UpdateComputePoolParams struct {
-	Name           string        `db:"name" json:"name"`
-	Description    string        `db:"description" json:"description"`
-	PoolType       string        `db:"pool_type" json:"pool_type"`
-	Status         string        `db:"status" json:"status"`
-	MaxActiveTasks sql.NullInt64 `db:"max_active_tasks" json:"max_active_tasks"`
-	LabelsJson     string        `db:"labels_json" json:"labels_json"`
-	UpdatedAt      int64         `db:"updated_at" json:"updated_at"`
-	ID             string        `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+	ID                   string         `db:"id" json:"id"`
 }
 
 func (q *Queries) UpdateComputePool(ctx context.Context, arg UpdateComputePoolParams) error {
@@ -297,6 +428,14 @@ func (q *Queries) UpdateComputePool(ctx context.Context, arg UpdateComputePoolPa
 		arg.Status,
 		arg.MaxActiveTasks,
 		arg.LabelsJson,
+		arg.Schedulable,
+		arg.MaintenanceEnabled,
+		arg.MaintenanceStartsAt,
+		arg.MaintenanceEndsAt,
+		arg.AllowedTaskTypesJson,
+		arg.DefaultQueueID,
+		arg.AdmissionRulesJson,
+		arg.ResourceMappingJson,
 		arg.UpdatedAt,
 		arg.ID,
 	)

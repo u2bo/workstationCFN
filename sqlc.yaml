@@ -19,6 +19,7 @@ sql:
       - "migrations/0015_llm_ocr_batch_task_templates.sql"
       - "migrations/0016_node_onboarding_reports.sql"
       - "migrations/0017_platform_installation_config_preflight.sql"
+      - "migrations/0018_compute_pool_admission_rules.sql"
     queries:
       - "internal/db/queries"
     gen:

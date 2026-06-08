@@ -42,8 +42,8 @@ type Querier interface {
 	DeleteNode(ctx context.Context, id string) error
 	DeleteRolePermissions(ctx context.Context, roleID string) error
 	GetActiveComputeTaskReservation(ctx context.Context, taskID string) (ComputeTaskReservation, error)
-	GetComputePool(ctx context.Context, id string) (ComputePool, error)
-	GetComputePoolForNode(ctx context.Context, nodeID string) (ComputePool, error)
+	GetComputePool(ctx context.Context, id string) (GetComputePoolRow, error)
+	GetComputePoolForNode(ctx context.Context, nodeID string) (GetComputePoolForNodeRow, error)
 	GetComputeQueue(ctx context.Context, id string) (ComputeQueue, error)
 	GetComputeQuotaPolicy(ctx context.Context, id string) (ComputeQuotaPolicy, error)
 	GetComputeTask(ctx context.Context, id string) (ComputeTask, error)
@@ -77,7 +77,7 @@ type Querier interface {
 	ListActiveComputeReservationsForQueue(ctx context.Context, queueID sql.NullString) ([]ComputeTaskReservation, error)
 	ListActiveComputeTasksByQueue(ctx context.Context, arg ListActiveComputeTasksByQueueParams) ([]ComputeTask, error)
 	ListComputePoolNodes(ctx context.Context, poolID string) ([]ListComputePoolNodesRow, error)
-	ListComputePools(ctx context.Context) ([]ComputePool, error)
+	ListComputePools(ctx context.Context) ([]ListComputePoolsRow, error)
 	ListComputeQueues(ctx context.Context) ([]ComputeQueue, error)
 	ListComputeQueuesForScheduling(ctx context.Context) ([]ComputeQueue, error)
 	ListComputeQuotaPolicies(ctx context.Context) ([]ComputeQuotaPolicy, error)

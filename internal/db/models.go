@@ -91,16 +91,24 @@ type Alert struct {
 }
 
 type ComputePool struct {
-	ID             string         `db:"id" json:"id"`
-	Name           string         `db:"name" json:"name"`
-	Description    string         `db:"description" json:"description"`
-	PoolType       string         `db:"pool_type" json:"pool_type"`
-	Status         string         `db:"status" json:"status"`
-	MaxActiveTasks sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
-	LabelsJson     string         `db:"labels_json" json:"labels_json"`
-	CreatedBy      sql.NullString `db:"created_by" json:"created_by"`
-	CreatedAt      int64          `db:"created_at" json:"created_at"`
-	UpdatedAt      int64          `db:"updated_at" json:"updated_at"`
+	ID                   string         `db:"id" json:"id"`
+	Name                 string         `db:"name" json:"name"`
+	Description          string         `db:"description" json:"description"`
+	PoolType             string         `db:"pool_type" json:"pool_type"`
+	Status               string         `db:"status" json:"status"`
+	MaxActiveTasks       sql.NullInt64  `db:"max_active_tasks" json:"max_active_tasks"`
+	LabelsJson           string         `db:"labels_json" json:"labels_json"`
+	CreatedBy            sql.NullString `db:"created_by" json:"created_by"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+	Schedulable          int64          `db:"schedulable" json:"schedulable"`
+	MaintenanceEnabled   int64          `db:"maintenance_enabled" json:"maintenance_enabled"`
+	MaintenanceStartsAt  sql.NullString `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt    sql.NullString `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	AllowedTaskTypesJson string         `db:"allowed_task_types_json" json:"allowed_task_types_json"`
+	DefaultQueueID       sql.NullString `db:"default_queue_id" json:"default_queue_id"`
+	AdmissionRulesJson   string         `db:"admission_rules_json" json:"admission_rules_json"`
+	ResourceMappingJson  string         `db:"resource_mapping_json" json:"resource_mapping_json"`
 }
 
 type ComputePoolNode struct {
