@@ -26,9 +26,9 @@ func TestServiceResourceSummaryFromRuntimeSnapshot(t *testing.T) {
 
 func TestEstimatedServiceResourceSummary(t *testing.T) {
 	got := EstimatedServiceResourceSummary(EmptyServiceResourceSummary(), EstimatedServiceResourceSummaryInput{
-		ActiveServices:             2,
-		NodeMetric:                 map[string]any{"cpu": 42.0, "mem_used": 610.0},
-		AcceleratorUsagePercent:    float64Ptr(68),
+		ActiveServices:          2,
+		NodeMetric:              map[string]any{"cpu": 42.0, "mem_used": 610.0},
+		AcceleratorUsagePercent: float64Ptr(68),
 	})
 	if got["estimated"] != true || got["cpu_usage_percent"] != 21.0 || got["memory_used_bytes"] != int64(305) || got["accelerator_usage_percent"] != 34.0 {
 		t.Fatalf("unexpected estimated summary: %+v", got)

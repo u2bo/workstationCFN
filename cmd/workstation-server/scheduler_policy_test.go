@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"encoding/json"
@@ -466,4 +466,3 @@ func putJSON(t *testing.T, handler http.Handler, path, token string, payload any
 		decodeEnvelope(t, res.Body.Bytes(), out)
 	}
 }
-

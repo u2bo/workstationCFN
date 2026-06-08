@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -492,4 +492,3 @@ func containsString(values []string, expected string) bool {
 	}
 	return false
 }
-

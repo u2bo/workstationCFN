@@ -56,10 +56,10 @@ func TestParseJobJSONReturnsZeroSnapshotForInvalidJSON(t *testing.T) {
 func TestK3sErrorCodeMapsKnownReasons(t *testing.T) {
 	cases := map[string]string{
 		"ImagePullBackOff":       "IMAGE_PULL_FAILED",
-		"ErrImagePull":          "IMAGE_PULL_FAILED",
-		"CONTEXT_CANCELED":      "CONTEXT_CANCELED",
+		"ErrImagePull":           "IMAGE_PULL_FAILED",
+		"CONTEXT_CANCELED":       "CONTEXT_CANCELED",
 		"KUBE_JOB_STATUS_FAILED": "KUBE_JOB_STATUS_FAILED",
-		"Other":                 "TASK_FAILED",
+		"Other":                  "TASK_FAILED",
 	}
 	for input, expected := range cases {
 		if got := K3sErrorCode(input); got != expected {

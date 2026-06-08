@@ -61,8 +61,8 @@ func TestPrepareTaskRequestRequiresTemplateIDAndMergesDefaults(t *testing.T) {
 	}
 
 	template, params, resource, err := PrepareTaskRequest(sqlDB, TaskRequest{
-		TemplateID: "tmpl_1",
-		Parameters: map[string]any{"batch_size": 64, "input_source": "/data/input.jsonl"},
+		TemplateID:      "tmpl_1",
+		Parameters:      map[string]any{"batch_size": 64, "input_source": "/data/input.jsonl"},
 		ResourceRequest: map[string]any{"memory_gb": 16},
 	})
 	if err != nil {

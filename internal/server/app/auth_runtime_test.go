@@ -31,12 +31,12 @@ func TestResolveAuthRuntimeDefaults(t *testing.T) {
 
 func TestResolveAuthRuntimePreservesExplicitValues(t *testing.T) {
 	auth := ResolveAuthRuntime(AuthRuntimeConfig{
-		JWTSecret:      "secret-1",
-		JWTIssuer:      "issuer-1",
-		AccessTokenTTL: 30 * time.Minute,
+		JWTSecret:       "secret-1",
+		JWTIssuer:       "issuer-1",
+		AccessTokenTTL:  30 * time.Minute,
 		RefreshTokenTTL: 12 * time.Hour,
-		CookieSecure:   true,
-		CookieSameSite: http.SameSiteStrictMode,
+		CookieSecure:    true,
+		CookieSameSite:  http.SameSiteStrictMode,
 	})
 
 	if auth.JWTSecret != "secret-1" || auth.JWTIssuer != "issuer-1" {

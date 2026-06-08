@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"fmt"
@@ -526,4 +526,3 @@ func writeFakeKubectl(t *testing.T, binDir, logPath string) {
 		t.Fatalf("write fake kubectl: %v", err)
 	}
 }
-

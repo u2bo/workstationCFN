@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -354,4 +354,3 @@ func createQueuedCPUTaskInQueue(t *testing.T, handler http.Handler, adminToken, 
 	}
 	return created["id"].(string)
 }
-

@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -227,4 +227,3 @@ func findScanJobByID(t *testing.T, items []any, id string) map[string]any {
 	t.Fatalf("expected scan job %s in %+v", id, items)
 	return nil
 }
-

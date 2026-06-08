@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -136,4 +136,3 @@ INSERT INTO alerts (
 		t.Fatalf("unexpected topology summary: %+v", summary)
 	}
 }
-

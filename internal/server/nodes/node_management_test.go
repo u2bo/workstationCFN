@@ -17,7 +17,7 @@ func TestNodeManagementUpdateLabelsPersistsAndReturnsDetail(t *testing.T) {
 	seedNodeManagementNode(t, sqlDB, "node_1", "{}")
 
 	manager := NodeManagement{
-		DB: sqlDB,
+		DB:  sqlDB,
 		Now: func(context.Context) int64 { return 2000 },
 		Detail: func(nodeID string) (any, error) {
 			row, err := GetNode(sqlDB, nodeID)

@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -253,4 +253,3 @@ func TestP1OpsWorkbenchSummarizesAlertsTasksAndEntities(t *testing.T) {
 		t.Fatalf("expected recent failed tasks in workbench, got %+v", workbench)
 	}
 }
-

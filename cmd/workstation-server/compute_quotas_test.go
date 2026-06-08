@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -437,4 +437,3 @@ func createQueuedCPUTaskInPool(t *testing.T, handler http.Handler, token, poolID
 	}, http.StatusCreated, &created)
 	return created["id"].(string)
 }
-

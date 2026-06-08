@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"net/http"
@@ -53,4 +53,3 @@ func TestComputeReservationsAPIRequiresReservationViewPermission(t *testing.T) {
 		t.Fatalf("expected viewer to read compute reservations, got %d body=%s", res.Code, res.Body.String())
 	}
 }
-

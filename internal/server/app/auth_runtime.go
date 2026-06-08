@@ -6,12 +6,12 @@ import (
 )
 
 type AuthRuntimeConfig struct {
-	JWTSecret      string
-	JWTIssuer      string
-	AccessTokenTTL time.Duration
+	JWTSecret       string
+	JWTIssuer       string
+	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
-	CookieSecure   bool
-	CookieSameSite http.SameSite
+	CookieSecure    bool
+	CookieSameSite  http.SameSite
 }
 
 type AuthRuntime struct {

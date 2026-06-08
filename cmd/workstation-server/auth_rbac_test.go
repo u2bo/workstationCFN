@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"database/sql"
@@ -425,4 +425,3 @@ func permissionListHas(permissions []string, want string) bool {
 	}
 	return false
 }
-
