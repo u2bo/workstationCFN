@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 type PoolRead struct {
@@ -13,6 +14,8 @@ type PoolRead struct {
 	NodeItem        func(context.Context, ComputePoolNodeRecord) (map[string]any, error)
 	TaskItem        func(ComputeTaskRecord) map[string]any
 	Health          func(map[string]any) string
+	Admission       func(context.Context, ComputePoolRecord, string) (PoolAdmissionResult, error)
+	Now             func(context.Context) time.Time
 }
 
 func (r PoolRead) List(ctx context.Context) (map[string]any, error) {
@@ -80,6 +83,11 @@ func (r PoolRead) summary(ctx context.Context, row ComputePoolRecord) (map[strin
 	for key, value := range resource {
 		item[key] = value
 	}
+	admission, err := r.admission(ctx, row, "")
+	if err != nil {
+		return nil, err
+	}
+	item["admission_status"] = admission
 	if r.Health != nil {
 		item["health"] = r.Health(item)
 	}
@@ -152,4 +160,24 @@ func (r PoolRead) taskItem(row ComputeTaskRecord) map[string]any {
 		return r.TaskItem(row)
 	}
 	return map[string]any{"id": row.ID, "status": row.Status}
+}
+
+func (r PoolRead) admission(ctx context.Context, row ComputePoolRecord, taskType string) (PoolAdmissionResult, error) {
+	if r.Admission != nil {
+		return r.Admission(ctx, row, taskType)
+	}
+	defaultQueueExists := true
+	return EvaluatePoolAdmission(PoolAdmissionInput{
+		Pool:               PoolAdmissionPoolFromRecord(row),
+		TaskType:           taskType,
+		DefaultQueueExists: defaultQueueExists,
+		Now:                r.now(ctx),
+	}), nil
+}
+
+func (r PoolRead) now(ctx context.Context) time.Time {
+	if r.Now != nil {
+		return r.Now(ctx)
+	}
+	return time.Now()
 }

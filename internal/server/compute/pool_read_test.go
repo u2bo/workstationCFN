@@ -47,6 +47,14 @@ func TestPoolReadListBuildsItemsAndSummary(t *testing.T) {
 	if items[0]["health"] != "healthy" || items[1]["health"] != "maintenance" {
 		t.Fatalf("unexpected pool health: %+v", items)
 	}
+	firstAdmission, ok := items[0]["admission_status"].(PoolAdmissionResult)
+	if !ok || !firstAdmission.Allowed {
+		t.Fatalf("expected active pool admission status, got %+v", items[0])
+	}
+	secondAdmission, ok := items[1]["admission_status"].(PoolAdmissionResult)
+	if !ok || secondAdmission.Allowed || secondAdmission.ReasonCode != PoolAdmissionInMaintenance {
+		t.Fatalf("expected maintenance pool admission status, got %+v", items[1])
+	}
 }
 
 func TestPoolReadDetailBuildsNodesReservationsAndTasks(t *testing.T) {
@@ -135,6 +143,10 @@ func TestPoolReadDetailBuildsNodesReservationsAndTasks(t *testing.T) {
 	}
 	if result["health"] != "healthy" {
 		t.Fatalf("unexpected pool detail health: %+v", result)
+	}
+	admission, ok := result["admission_status"].(PoolAdmissionResult)
+	if !ok || !admission.Allowed {
+		t.Fatalf("expected pool detail admission status, got %+v", result)
 	}
 	if len(result["nodes"].([]map[string]any)) != 1 || len(result["reservations"].([]map[string]any)) != 1 || len(result["tasks"].([]map[string]any)) != 1 {
 		t.Fatalf("unexpected pool detail collections: %+v", result)

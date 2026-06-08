@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	dbq "workstation-cfn/internal/db"
 	servercompute "workstation-cfn/internal/server/compute"
@@ -98,6 +100,22 @@ func (a *app) computePoolRead() servercompute.PoolRead {
 			return a.computeTaskFromRow(row, false)
 		},
 		Health: computePoolHealth,
+		Admission: func(ctx context.Context, row servercompute.ComputePoolRecord, taskType string) (servercompute.PoolAdmissionResult, error) {
+			defaultQueueExists := true
+			if strings.TrimSpace(row.DefaultQueueID) != "" {
+				queue, err := servercompute.GetComputeQueue(a.sqlDB, row.DefaultQueueID)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return servercompute.PoolAdmissionResult{}, err
+				}
+				defaultQueueExists = err == nil && queue.Status == "active"
+			}
+			return servercompute.EvaluatePoolAdmission(servercompute.PoolAdmissionInput{
+				Pool:               servercompute.PoolAdmissionPoolFromRecord(row),
+				TaskType:           taskType,
+				DefaultQueueExists: defaultQueueExists,
+				Now:                time.UnixMilli(contextNow(ctx)),
+			}), nil
+		},
 	}
 }
 
