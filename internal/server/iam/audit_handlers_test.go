@@ -147,4 +147,3 @@ func (c *auditCapture) RecordAudit(ctx context.Context, actor shared.AuditActor,
 	c.events = append(c.events, event)
 	return nil
 }
-
