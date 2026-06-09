@@ -19,6 +19,7 @@ type Querier interface {
 	CountActiveComputeTasksByNode(ctx context.Context, nodeID sql.NullString) (int64, error)
 	CountActiveComputeTasksByQueue(ctx context.Context, queueID sql.NullString) (int64, error)
 	CountAuditEvents(ctx context.Context) (int64, error)
+	CountBackupJobs(ctx context.Context) (int64, error)
 	CountComputePoolNodes(ctx context.Context, poolID string) (int64, error)
 	CountComputeTaskRuns(ctx context.Context, taskID string) (int64, error)
 	CountComputeTasks(ctx context.Context) (int64, error)
@@ -29,6 +30,7 @@ type Querier interface {
 	CountUsers(ctx context.Context) (int64, error)
 	CountUsersByRoleIDAndStatus(ctx context.Context, arg CountUsersByRoleIDAndStatusParams) (int64, error)
 	CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) error
+	CreateBackupJob(ctx context.Context, arg CreateBackupJobParams) error
 	CreateComputePool(ctx context.Context, arg CreateComputePoolParams) error
 	CreateComputeQueue(ctx context.Context, arg CreateComputeQueueParams) error
 	CreateComputeQuotaPolicy(ctx context.Context, arg CreateComputeQuotaPolicyParams) error
@@ -36,15 +38,19 @@ type Querier interface {
 	CreateComputeTaskReservation(ctx context.Context, arg CreateComputeTaskReservationParams) error
 	CreateComputeTaskRun(ctx context.Context, arg CreateComputeTaskRunParams) error
 	CreateNode(ctx context.Context, arg CreateNodeParams) error
+	CreateRestoreJob(ctx context.Context, arg CreateRestoreJobParams) error
 	CreateRole(ctx context.Context, arg CreateRoleParams) error
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) error
+	DeleteBackupJob(ctx context.Context, id string) error
 	DeleteComputePool(ctx context.Context, id string) error
 	DeleteComputeQueue(ctx context.Context, id string) error
 	DeleteNode(ctx context.Context, id string) error
 	DeleteRolePermissions(ctx context.Context, roleID string) error
 	GetActiveComputeTaskReservation(ctx context.Context, taskID string) (ComputeTaskReservation, error)
 	GetAuditEvent(ctx context.Context, id string) (AuditEvent, error)
+	GetBackupJob(ctx context.Context, id string) (BackupJob, error)
+	GetBackupPolicy(ctx context.Context, id string) (BackupPolicy, error)
 	GetComputePool(ctx context.Context, id string) (GetComputePoolRow, error)
 	GetComputePoolForNode(ctx context.Context, nodeID string) (GetComputePoolForNodeRow, error)
 	GetComputeQueue(ctx context.Context, id string) (ComputeQueue, error)
@@ -58,6 +64,7 @@ type Querier interface {
 	GetPlatformServerConfig(ctx context.Context, key string) (PlatformServerConfig, error)
 	GetPlatformSetting(ctx context.Context, key string) (PlatformSetting, error)
 	GetRegistrationTokenByHash(ctx context.Context, tokenHash string) (AgentRegistrationToken, error)
+	GetRestoreJob(ctx context.Context, id string) (RestoreJob, error)
 	GetRole(ctx context.Context, id string) (Role, error)
 	GetRoleByCode(ctx context.Context, code string) (Role, error)
 	GetServiceInstance(ctx context.Context, id string) (ServiceInstance, error)
@@ -79,6 +86,7 @@ type Querier interface {
 	ListActiveComputeReservationsForNode(ctx context.Context, nodeID string) ([]ComputeTaskReservation, error)
 	ListActiveComputeReservationsForQueue(ctx context.Context, queueID sql.NullString) ([]ComputeTaskReservation, error)
 	ListActiveComputeTasksByQueue(ctx context.Context, arg ListActiveComputeTasksByQueueParams) ([]ComputeTask, error)
+	ListBackupJobs(ctx context.Context, arg ListBackupJobsParams) ([]BackupJob, error)
 	ListComputePoolNodes(ctx context.Context, poolID string) ([]ListComputePoolNodesRow, error)
 	ListComputePools(ctx context.Context) ([]ListComputePoolsRow, error)
 	ListComputeQueues(ctx context.Context) ([]ComputeQueue, error)
@@ -101,6 +109,7 @@ type Querier interface {
 	ListRecentAuditEvents(ctx context.Context, arg ListRecentAuditEventsParams) ([]AuditEvent, error)
 	ListRecentReleasedComputeReservations(ctx context.Context, limit int64) ([]ComputeTaskReservation, error)
 	ListRefreshableComputeTasks(ctx context.Context, arg ListRefreshableComputeTasksParams) ([]ComputeTask, error)
+	ListRestoreJobs(ctx context.Context, arg ListRestoreJobsParams) ([]RestoreJob, error)
 	ListRolePermissions(ctx context.Context, roleID string) ([]RolePermission, error)
 	ListRoles(ctx context.Context) ([]Role, error)
 	ListServiceInstances(ctx context.Context) ([]ServiceInstance, error)
@@ -122,6 +131,7 @@ type Querier interface {
 	SoftDeleteComputeTask(ctx context.Context, arg SoftDeleteComputeTaskParams) error
 	SumActiveComputeReservationsByNode(ctx context.Context, nodeID string) (SumActiveComputeReservationsByNodeRow, error)
 	SumActiveComputeReservationsByUserScope(ctx context.Context, arg SumActiveComputeReservationsByUserScopeParams) (SumActiveComputeReservationsByUserScopeRow, error)
+	UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) error
 	UpdateComputePool(ctx context.Context, arg UpdateComputePoolParams) error
 	UpdateComputeQueue(ctx context.Context, arg UpdateComputeQueueParams) error
 	UpdateComputeQuotaPolicy(ctx context.Context, arg UpdateComputeQuotaPolicyParams) error
@@ -129,7 +139,9 @@ type Querier interface {
 	UpdateComputeTaskPriority(ctx context.Context, arg UpdateComputeTaskPriorityParams) error
 	UpdateComputeTaskState(ctx context.Context, arg UpdateComputeTaskStateParams) error
 	UpdateNodeLabels(ctx context.Context, arg UpdateNodeLabelsParams) error
+	UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) error
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
+	UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicyParams) error
 	UpsertComputePoolNode(ctx context.Context, arg UpsertComputePoolNodeParams) error
 	UpsertPlatformInstallation(ctx context.Context, arg UpsertPlatformInstallationParams) error
 	UpsertPlatformServerConfig(ctx context.Context, arg UpsertPlatformServerConfigParams) error

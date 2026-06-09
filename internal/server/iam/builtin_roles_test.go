@@ -82,6 +82,36 @@ func TestBuiltinRolesExposePermissionCatalog(t *testing.T) {
 	}
 }
 
+func TestBuiltinRolesExposeBackupPermissions(t *testing.T) {
+	catalog := PermissionCatalog()
+	for _, permission := range []string{
+		PermissionBackupView,
+		PermissionBackupCreate,
+		PermissionBackupDownload,
+		PermissionBackupDelete,
+		PermissionBackupRestore,
+		PermissionBackupPolicyUpdate,
+	} {
+		if !stringSliceContains(catalog, permission) {
+			t.Fatalf("catalog missing %s", permission)
+		}
+	}
+	roles := BuiltinRoles()
+	permissionsByRole := map[string][]string{}
+	for _, role := range roles {
+		permissionsByRole[role.Code] = role.Permissions
+	}
+	if !stringSliceContains(permissionsByRole["admin"], PermissionBackupRestore) {
+		t.Fatalf("admin should have backup restore permission")
+	}
+	if !stringSliceContains(permissionsByRole["operator"], PermissionBackupCreate) {
+		t.Fatalf("operator should be able to create backups")
+	}
+	if stringSliceContains(permissionsByRole["viewer"], PermissionBackupView) {
+		t.Fatalf("viewer should not get backup permissions by default")
+	}
+}
+
 func stringSliceContains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

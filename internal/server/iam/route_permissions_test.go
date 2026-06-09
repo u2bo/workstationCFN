@@ -161,3 +161,26 @@ func TestPlatformServerPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestBackupPermission(t *testing.T) {
+	cases := []struct {
+		name   string
+		path   string
+		method string
+		want   string
+	}{
+		{name: "list backups", path: "/api/v1/platform/backups", method: http.MethodGet, want: PermissionBackupView},
+		{name: "create backup", path: "/api/v1/platform/backups", method: http.MethodPost, want: PermissionBackupCreate},
+		{name: "download backup", path: "/api/v1/platform/backups/backup_1/download", method: http.MethodGet, want: PermissionBackupDownload},
+		{name: "delete backup", path: "/api/v1/platform/backups/backup_1", method: http.MethodDelete, want: PermissionBackupDelete},
+		{name: "update policy", path: "/api/v1/platform/backup-policy", method: http.MethodPatch, want: PermissionBackupPolicyUpdate},
+		{name: "execute restore", path: "/api/v1/platform/restore/execute", method: http.MethodPost, want: PermissionBackupRestore},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := BackupPermission(tc.path, tc.method); got != tc.want {
+				t.Fatalf("permission = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

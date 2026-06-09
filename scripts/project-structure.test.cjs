@@ -64,6 +64,7 @@ test("operation audit migration declares audit schema", () => {
   const sqlc = read("sqlc.yaml");
   assert.match(sqlc, /0019_resource_collection_phase2\.sql/);
   assert.match(sqlc, /0020_operation_audit\.sql/);
+  assert.match(sqlc, /0021_backup_restore\.sql/);
 }
 );
 

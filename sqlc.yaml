@@ -22,6 +22,7 @@ sql:
       - "migrations/0018_compute_pool_admission_rules.sql"
       - "migrations/0019_resource_collection_phase2.sql"
       - "migrations/0020_operation_audit.sql"
+      - "migrations/0021_backup_restore.sql"
     queries:
       - "internal/db/queries"
     gen:

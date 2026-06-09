@@ -123,6 +123,41 @@ type AuditEvent struct {
 	CreatedAt         int64          `db:"created_at" json:"created_at"`
 }
 
+type BackupJob struct {
+	ID              string        `db:"id" json:"id"`
+	JobType         string        `db:"job_type" json:"job_type"`
+	Status          string        `db:"status" json:"status"`
+	BackupFileName  string        `db:"backup_file_name" json:"backup_file_name"`
+	BackupFilePath  string        `db:"backup_file_path" json:"backup_file_path"`
+	BackupSizeBytes int64         `db:"backup_size_bytes" json:"backup_size_bytes"`
+	BackupScopeJson string        `db:"backup_scope_json" json:"backup_scope_json"`
+	ManifestJson    string        `db:"manifest_json" json:"manifest_json"`
+	ChecksumJson    string        `db:"checksum_json" json:"checksum_json"`
+	FailureReason   string        `db:"failure_reason" json:"failure_reason"`
+	StartedAt       sql.NullInt64 `db:"started_at" json:"started_at"`
+	FinishedAt      sql.NullInt64 `db:"finished_at" json:"finished_at"`
+	CreatedBy       string        `db:"created_by" json:"created_by"`
+	CreatedAt       int64         `db:"created_at" json:"created_at"`
+	UpdatedAt       int64         `db:"updated_at" json:"updated_at"`
+}
+
+type BackupPolicy struct {
+	ID                   string        `db:"id" json:"id"`
+	Enabled              int64         `db:"enabled" json:"enabled"`
+	ScheduleType         string        `db:"schedule_type" json:"schedule_type"`
+	ScheduleTime         string        `db:"schedule_time" json:"schedule_time"`
+	ScheduleWeekday      int64         `db:"schedule_weekday" json:"schedule_weekday"`
+	RetentionCount       int64         `db:"retention_count" json:"retention_count"`
+	RetentionDays        int64         `db:"retention_days" json:"retention_days"`
+	BackupDir            string        `db:"backup_dir" json:"backup_dir"`
+	CapacityWarningBytes int64         `db:"capacity_warning_bytes" json:"capacity_warning_bytes"`
+	LastRunAt            sql.NullInt64 `db:"last_run_at" json:"last_run_at"`
+	LastStatus           string        `db:"last_status" json:"last_status"`
+	CreatedAt            int64         `db:"created_at" json:"created_at"`
+	UpdatedAt            int64         `db:"updated_at" json:"updated_at"`
+	UpdatedBy            string        `db:"updated_by" json:"updated_by"`
+}
+
 type ComputePool struct {
 	ID                   string         `db:"id" json:"id"`
 	Name                 string         `db:"name" json:"name"`
@@ -512,6 +547,23 @@ type PlatformSetting struct {
 	UpdatedBy sql.NullString `db:"updated_by" json:"updated_by"`
 	CreatedAt int64          `db:"created_at" json:"created_at"`
 	UpdatedAt int64          `db:"updated_at" json:"updated_at"`
+}
+
+type RestoreJob struct {
+	ID                 string        `db:"id" json:"id"`
+	JobType            string        `db:"job_type" json:"job_type"`
+	Status             string        `db:"status" json:"status"`
+	BackupJobID        string        `db:"backup_job_id" json:"backup_job_id"`
+	UploadedFilePath   string        `db:"uploaded_file_path" json:"uploaded_file_path"`
+	ManifestJson       string        `db:"manifest_json" json:"manifest_json"`
+	PrecheckReportJson string        `db:"precheck_report_json" json:"precheck_report_json"`
+	ImpactSummaryJson  string        `db:"impact_summary_json" json:"impact_summary_json"`
+	FailureReason      string        `db:"failure_reason" json:"failure_reason"`
+	StartedAt          sql.NullInt64 `db:"started_at" json:"started_at"`
+	FinishedAt         sql.NullInt64 `db:"finished_at" json:"finished_at"`
+	CreatedBy          string        `db:"created_by" json:"created_by"`
+	CreatedAt          int64         `db:"created_at" json:"created_at"`
+	UpdatedAt          int64         `db:"updated_at" json:"updated_at"`
 }
 
 type Role struct {

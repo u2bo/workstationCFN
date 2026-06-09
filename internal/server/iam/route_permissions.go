@@ -116,3 +116,20 @@ func PlatformServerPermission(path, method string) string {
 		return PermissionPlatformServerView
 	}
 }
+
+func BackupPermission(path string, method string) string {
+	switch {
+	case strings.HasSuffix(path, "/download") && method == http.MethodGet:
+		return PermissionBackupDownload
+	case strings.Contains(path, "/restore/execute") && method == http.MethodPost:
+		return PermissionBackupRestore
+	case strings.Contains(path, "/backup-policy") && method == http.MethodPatch:
+		return PermissionBackupPolicyUpdate
+	case method == http.MethodPost:
+		return PermissionBackupCreate
+	case method == http.MethodDelete:
+		return PermissionBackupDelete
+	default:
+		return PermissionBackupView
+	}
+}
