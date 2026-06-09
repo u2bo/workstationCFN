@@ -200,13 +200,34 @@ type BackupChecksums struct {
 	Files []ChecksumFile `json:"files"`
 }
 
+type BackupPackageValidationStatus string
+type BackupValidationCheckStatus string
+
+const (
+	BackupPackageValidationStatusValid   BackupPackageValidationStatus = "valid"
+	BackupPackageValidationStatusInvalid BackupPackageValidationStatus = "invalid"
+
+	BackupValidationCheckPassed BackupValidationCheckStatus = "passed"
+	BackupValidationCheckFailed BackupValidationCheckStatus = "failed"
+)
+
+type BackupValidationCheck struct {
+	Name    string                      `json:"name"`
+	Status  BackupValidationCheckStatus `json:"status"`
+	Message string                      `json:"message,omitempty"`
+}
+
 type BackupPackageValidationReport struct {
-	Valid             bool     `json:"valid"`
-	FormatVersion     string   `json:"format_version"`
-	BackupID          string   `json:"backup_id"`
-	Errors            []string `json:"errors"`
-	Warnings          []string `json:"warnings"`
-	ValidatedAtMillis int64    `json:"validated_at"`
+	Valid             bool                          `json:"valid"`
+	FormatVersion     string                        `json:"format_version"`
+	BackupID          string                        `json:"backup_id"`
+	Errors            []string                      `json:"errors"`
+	Warnings          []string                      `json:"warnings"`
+	ValidatedAtMillis int64                         `json:"validated_at"`
+	Status            BackupPackageValidationStatus `json:"status"`
+	Checks            []BackupValidationCheck       `json:"checks"`
+	Manifest          *BackupManifest               `json:"manifest,omitempty"`
+	FailureReason     string                        `json:"failure_reason"`
 }
 
 type RestoreImpactSummary struct {
