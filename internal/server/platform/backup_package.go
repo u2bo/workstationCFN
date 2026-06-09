@@ -579,16 +579,9 @@ func checksumZipEntry(entry *zip.File, limits BackupPackageLimits, totalReadByte
 }
 
 func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extractDir string, limits BackupPackageLimits) error {
-	if strings.TrimSpace(extractDir) == "" {
-		return errors.New("backup package extract dir is required")
-	}
-	targetAbs, err := filepath.Abs(extractDir)
+	targetAbs, parentDir, err := validateBackupExtractTarget(extractDir)
 	if err != nil {
-		return fmt.Errorf("resolve backup package extract dir: %w", err)
-	}
-	parentDir := filepath.Dir(targetAbs)
-	if err := os.MkdirAll(parentDir, 0o700); err != nil {
-		return fmt.Errorf("create backup package extract parent dir: %w", err)
+		return err
 	}
 	stagingDir, err := os.MkdirTemp(parentDir, "."+filepath.Base(targetAbs)+".tmp-*")
 	if err != nil {
@@ -641,8 +634,10 @@ func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extract
 			return fmt.Errorf("close extracted file %s: %w", packagePath, closeOutputErr)
 		}
 	}
-	if err := os.RemoveAll(targetAbs); err != nil {
-		return fmt.Errorf("replace backup package extract dir: remove target: %w", err)
+	if _, err := os.Lstat(targetAbs); err == nil {
+		return fmt.Errorf("backup package extract target already exists: %s", targetAbs)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check backup package extract target: %w", err)
 	}
 	if err := os.Rename(stagingDir, targetAbs); err != nil {
 		return fmt.Errorf("replace backup package extract dir: publish staging: %w", err)
@@ -710,6 +705,33 @@ func safeBackupExtractPath(extractDir string, packagePath string) (string, error
 		return "", fmt.Errorf("zip entry %s escapes extract dir", packagePath)
 	}
 	return targetAbs, nil
+}
+
+func validateBackupExtractTarget(extractDir string) (string, string, error) {
+	if strings.TrimSpace(extractDir) == "" {
+		return "", "", errors.New("backup package extract dir is required")
+	}
+	if filepath.Clean(extractDir) == "." {
+		return "", "", errors.New("backup package extract dir must not be the current directory")
+	}
+	targetAbs, err := filepath.Abs(extractDir)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve backup package extract dir: %w", err)
+	}
+	targetAbs = filepath.Clean(targetAbs)
+	if filepath.Dir(targetAbs) == targetAbs {
+		return "", "", fmt.Errorf("backup package extract dir must not be a filesystem root: %s", targetAbs)
+	}
+	if _, err := os.Lstat(targetAbs); err == nil {
+		return "", "", fmt.Errorf("backup package extract target already exists: %s", targetAbs)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", "", fmt.Errorf("check backup package extract target: %w", err)
+	}
+	parentDir := filepath.Dir(targetAbs)
+	if err := os.MkdirAll(parentDir, 0o700); err != nil {
+		return "", "", fmt.Errorf("create backup package extract parent dir: %w", err)
+	}
+	return targetAbs, parentDir, nil
 }
 
 func backupPackagePathKey(packagePath string) string {

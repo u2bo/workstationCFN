@@ -333,6 +333,40 @@ func TestBackupPackageValidationEnforcesFileCountLimit(t *testing.T) {
 	}
 }
 
+func TestBackupPackageValidationRejectsExistingExtractDir(t *testing.T) {
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		"database/workstation-cfn.db": []byte("db"),
+	})
+	extractDir := filepath.Join(t.TempDir(), "extract")
+	mustMkdir(t, extractDir)
+	sentinelPath := writeFile(t, extractDir, "sentinel.txt", []byte("keep me"))
+
+	report, err := ValidateBackupPackage(context.Background(), archive, extractDir, BackupPackageLimits{})
+	if err == nil {
+		t.Fatal("expected existing extract dir error")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report, got %#v", report)
+	}
+	failure := strings.ToLower(report.FailureReason)
+	if !strings.Contains(failure, "extract") || !strings.Contains(failure, "exist") {
+		t.Fatalf("expected existing extract dir failure reason, got %q", report.FailureReason)
+	}
+	data, readErr := os.ReadFile(sentinelPath)
+	if readErr != nil {
+		t.Fatalf("expected sentinel to remain readable: %v", readErr)
+	}
+	if string(data) != "keep me" {
+		t.Fatalf("expected sentinel contents to remain unchanged, got %q", string(data))
+	}
+}
+
+func TestBackupPackageValidationRejectsDangerousExtractDir(t *testing.T) {
+	if _, _, err := validateBackupExtractTarget("."); err == nil {
+		t.Fatal("expected current directory extract target to be rejected")
+	}
+}
+
 func TestBackupPackageValidationCleansStagingOnExtractFailure(t *testing.T) {
 	archive := createZipWithEntries(t, map[string][]byte{
 		"a-good.txt":            []byte("good"),
