@@ -24,6 +24,7 @@ func (a *app) backupScheduler() serverplatform.BackupScheduler {
 	return serverplatform.BackupScheduler{
 		Service: a.backupService(store),
 		Store:   store,
+		Locker:  a.maintenanceLock,
 	}
 }
 

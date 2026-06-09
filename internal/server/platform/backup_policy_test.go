@@ -161,6 +161,46 @@ func TestBackupSchedulerDoesNotRunWhileMaintenanceLockIsHeld(t *testing.T) {
 	assertBackupSchedulerNoJobs(t, ctx, env.store)
 }
 
+func TestMaintenanceLockReportsHeldWhileAcquired(t *testing.T) {
+	ctx := context.Background()
+	lock := NewMaintenanceLock()
+
+	held, err := lock.MaintenanceLockHeld(ctx)
+	if err != nil {
+		t.Fatalf("check maintenance lock: %v", err)
+	}
+	if held {
+		t.Fatal("new maintenance lock should not be held")
+	}
+
+	release, acquired := lock.TryAcquire(ctx)
+	if !acquired {
+		t.Fatal("expected maintenance lock acquisition")
+	}
+	t.Cleanup(release)
+
+	held, err = lock.MaintenanceLockHeld(ctx)
+	if err != nil {
+		t.Fatalf("check acquired maintenance lock: %v", err)
+	}
+	if !held {
+		t.Fatal("maintenance lock should report held while acquired")
+	}
+	if secondRelease, secondAcquired := lock.TryAcquire(ctx); secondAcquired {
+		secondRelease()
+		t.Fatal("maintenance lock should reject concurrent acquisition")
+	}
+
+	release()
+	held, err = lock.MaintenanceLockHeld(ctx)
+	if err != nil {
+		t.Fatalf("check released maintenance lock: %v", err)
+	}
+	if held {
+		t.Fatal("maintenance lock should not be held after release")
+	}
+}
+
 func TestBackupSchedulerSkipsDisabledPolicy(t *testing.T) {
 	ctx := context.Background()
 	env := newBackupSchedulerPolicyTest(t, "backup_disabled", time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local))

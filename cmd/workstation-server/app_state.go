@@ -8,6 +8,7 @@ import (
 	serverapp "workstation-cfn/internal/server/app"
 	servercompute "workstation-cfn/internal/server/compute"
 	servernodes "workstation-cfn/internal/server/nodes"
+	serverplatform "workstation-cfn/internal/server/platform"
 )
 
 type appStoreState struct {
@@ -27,6 +28,7 @@ type appRuntimeState struct {
 	computeRunner    servercompute.JobRunner
 	computeScheduler *computeSchedulerConfig
 	deployAsync      bool
+	maintenanceLock  *serverplatform.MaintenanceLock
 }
 
 type app struct {
@@ -71,5 +73,6 @@ func resolveAppRuntimeState(config appConfig, publicDir string) appRuntimeState 
 		computeRunner:    computeRunner,
 		computeScheduler: config.ComputeScheduler,
 		deployAsync:      config.DeployAsync,
+		maintenanceLock:  serverplatform.NewMaintenanceLock(),
 	}
 }
