@@ -31,6 +31,7 @@ import { useHashRoute } from "./hooks/useHashRoute";
 import { AlertsPage } from "./pages/AlertsPage";
 import { AuditEventsPage } from "./pages/AuditEventsPage";
 import { AuthPage } from "./pages/AuthPage";
+import { BackupRestorePage } from "./pages/BackupRestorePage";
 import { ComputePoolDetailPage } from "./pages/ComputePoolDetailPage";
 import { ComputePoolsPage } from "./pages/ComputePoolsPage";
 import { ComputeQuotaDetailPage } from "./pages/ComputeQuotaDetailPage";
@@ -72,6 +73,7 @@ const menuIcons: Record<string, ReactNode> = {
   "platform-management": <DeploymentUnitOutlined />,
   "platform-deploy": <NodeIndexOutlined />,
   "platform-server": <ControlOutlined />,
+  "platform-backups": <FileSearchOutlined />,
   services: <AppstoreOutlined />,
   tasks: <ScheduleOutlined />,
   "scheduler-policy": <CalendarOutlined />,
@@ -151,6 +153,9 @@ function RoutedPage({ hash, navigate, user }: { hash: string; navigate: (next: s
   }
   if (hash === "#/platform/server") {
     return hasPermission(user, permissionCodes.platformServerView) ? <PlatformServerStatusPage /> : <AccessDenied navigate={navigate} user={user} />;
+  }
+  if (hash === "#/platform/backups") {
+    return hasPermission(user, permissionCodes.backupView) ? <BackupRestorePage /> : <AccessDenied navigate={navigate} user={user} />;
   }
   if (hash.startsWith("#/nodes/")) {
     return hasPermission(user, permissionCodes.nodesView) ? <NodeDetailPage id={hash.split("/")[2]} navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;

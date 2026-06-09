@@ -16,6 +16,7 @@ test("role permission grouping follows the current menu order", () => {
   );
   assert.match(permissions, /platform:\s*"平台管理"/);
   assert.match(permissions, /permission === permissionCodes\.nodesJoin[\s\S]*"platform"/);
+  assert.match(permissions, /permission\.startsWith\("backup:"\)[\s\S]*"platform"/);
   assert.match(permissions, /permissionGroupRows/);
   assert.match(permissions, /tasks:scheduler/);
 });
@@ -32,6 +33,20 @@ test("role create and edit use a categorized permission table with per-group act
   assert.match(rolesPage, /清空本类/);
   assert.match(rolesPage, /className="permission-chooser-table"/);
   assert.match(rolesPage, /<PermissionChooser permissions={permissionCatalog} \/>/);
+});
+
+test("backup restore permissions are exposed for role management", () => {
+  const permissions = read("src/utils/permissions.ts");
+
+  for (const code of ["backup:view", "backup:create", "backup:download", "backup:delete", "backup:restore", "backup:policy:update"]) {
+    assert.match(permissions, new RegExp(`"${code}"`));
+  }
+  assert.match(permissions, /\[permissionCodes\.backupView\]/);
+  assert.match(permissions, /\[permissionCodes\.backupCreate\]/);
+  assert.match(permissions, /\[permissionCodes\.backupDownload\]/);
+  assert.match(permissions, /\[permissionCodes\.backupDelete\]/);
+  assert.match(permissions, /\[permissionCodes\.backupRestore\]/);
+  assert.match(permissions, /\[permissionCodes\.backupPolicyUpdate\]/);
 });
 
 test("resource topology permission appears after overview in role permission grouping", () => {

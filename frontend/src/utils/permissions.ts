@@ -29,6 +29,12 @@ export const permissionCodes = {
   computePoolsNodesUpdate: "compute-pools:nodes:update",
   platformServerView: "platform.server.view",
   platformServerManage: "platform.server.manage",
+  backupView: "backup:view",
+  backupCreate: "backup:create",
+  backupDownload: "backup:download",
+  backupDelete: "backup:delete",
+  backupRestore: "backup:restore",
+  backupPolicyUpdate: "backup:policy:update",
   queuesView: "queues:view",
   queuesCreate: "queues:create",
   queuesUpdate: "queues:update",
@@ -113,7 +119,13 @@ export const permissionLabels: Record<string, string> = {
   [permissionCodes.computeQuotasView]: "查看额度管理",
   [permissionCodes.computeQuotasCreate]: "创建额度规则",
   [permissionCodes.computeQuotasUpdate]: "编辑额度规则",
-  [permissionCodes.computeQuotasDelete]: "删除额度规则"
+  [permissionCodes.computeQuotasDelete]: "删除额度规则",
+  [permissionCodes.backupView]: "查看备份恢复",
+  [permissionCodes.backupCreate]: "创建备份",
+  [permissionCodes.backupDownload]: "下载备份",
+  [permissionCodes.backupDelete]: "删除备份",
+  [permissionCodes.backupRestore]: "执行恢复",
+  [permissionCodes.backupPolicyUpdate]: "修改备份策略"
 };
 
 export const permissionGroupLabels: Record<string, string> = {
@@ -167,6 +179,7 @@ const permissionCodeOrder: string[] = Object.values(permissionCodes);
 export function permissionGroupKey(permission: string) {
   if (permission === permissionCodes.nodesJoin) return "platform";
   if (permission.startsWith("platform.server.")) return "platform";
+  if (permission.startsWith("backup:")) return "platform";
   if (permission.startsWith("tasks:scheduler") || permission === permissionCodes.tasksReservationsView) return "tasks-scheduler-policy";
   if (permission.startsWith("audit:")) return "audit";
   return permission.split(":")[0] || "other";

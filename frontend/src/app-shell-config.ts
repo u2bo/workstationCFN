@@ -14,6 +14,7 @@ const permissionCodes = {
   queuesView: "queues:view",
   computeQuotasView: "compute_quotas:view",
   platformServerView: "platform.server.view",
+  backupView: "backup:view",
   alertsView: "alerts:view",
   logsView: "logs:view",
   auditView: "audit:view",
@@ -37,6 +38,7 @@ function hasPermission(user: UserLike | null | undefined, permission: string) {
 
 export function selectedMenuKey(hash: string) {
   if (hash.startsWith("#/topology")) return "topology";
+  if (hash === "#/platform/backups") return "platform-backups";
   if (hash === "#/platform/server") return "platform-server";
   if (hash === "#/platform/deploy") return "platform-deploy";
   if (hash.startsWith("#/nodes")) return "nodes";
@@ -63,6 +65,7 @@ export function firstAllowedRoute(user: UserLike | null | undefined) {
   if (hasPermission(user, permissionCodes.nodesView)) return "#/nodes";
   if (hasPermission(user, permissionCodes.nodesJoin)) return "#/platform/deploy";
   if (hasPermission(user, permissionCodes.platformServerView)) return "#/platform/server";
+  if (hasPermission(user, permissionCodes.backupView)) return "#/platform/backups";
   if (hasPermission(user, permissionCodes.tasksSchedulerView)) return "#/tasks/scheduler-policy";
   if (hasPermission(user, permissionCodes.computeQuotasView)) return "#/compute-quotas";
   if (hasPermission(user, permissionCodes.servicesView)) return "#/services";
@@ -100,6 +103,9 @@ export function buildNavItems(user: UserLike | null | undefined): NavItemDefinit
   }
   if (hasPermission(user, permissionCodes.platformServerView)) {
     platformChildren.push({ key: "platform-server", icon: "platform-server", label: "服务状态配置", route: "#/platform/server" });
+  }
+  if (hasPermission(user, permissionCodes.backupView)) {
+    platformChildren.push({ key: "platform-backups", icon: "platform-backups", label: "备份恢复", route: "#/platform/backups" });
   }
   if (platformChildren.length) {
     items.push({ key: "platform", icon: "platform-management", label: "平台管理", route: platformChildren[0].route, children: platformChildren });

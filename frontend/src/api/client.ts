@@ -4,6 +4,15 @@ import type {
   AuditEventDetail,
   AuditEventsResponse,
   AuthResponse,
+  BackupJob,
+  BackupJobList,
+  BackupJobListResponse,
+  BackupJobResponse,
+  BackupOverview,
+  BackupOverviewResponse,
+  BackupPolicy,
+  BackupPolicyPatch,
+  BackupPolicyResponse,
   BootstrapState,
   ComputeTask,
   ComputeTaskLogs,
@@ -49,6 +58,13 @@ import type {
   PreflightReport,
   PreflightReportListResponse,
   ResourceTopologyResponse,
+  RestoreJob,
+  RestoreJobList,
+  RestoreJobListResponse,
+  RestoreJobResponse,
+  RestorePackageRequest,
+  RestoreUpload,
+  RestoreUploadResponse,
   ServiceEvent,
   ServiceInstance,
   ServiceLogs,
@@ -166,6 +182,54 @@ async function request<T>(path: string, options: RequestInit & { auth?: boolean;
   }
 }
 
+async function doFormRequest<T>(
+  path: string,
+  formData: FormData,
+  options: RequestInit & { auth?: boolean; retryOnUnauthorized?: boolean } = {}
+): Promise<T> {
+  const token = options.auth === false ? "" : getStoredToken();
+  const headers = new Headers(options.headers);
+  headers.set("x-workstation-client", "web_console");
+  if (token) headers.set("authorization", `Bearer ${token}`);
+
+  const response = await fetch(path, {
+    ...options,
+    method: options.method || "POST",
+    body: formData,
+    headers,
+    credentials: "same-origin"
+  });
+  const envelope = await parseEnvelope<T>(response);
+  if (!response.ok || envelope.error) {
+    throw new ApiClientError(envelope.error?.message || response.statusText, envelope.error?.code || "HTTP_ERROR", response.status);
+  }
+  return envelope.data as T;
+}
+
+async function requestForm<T>(
+  path: string,
+  formData: FormData,
+  options: RequestInit & { auth?: boolean; retryOnUnauthorized?: boolean } = {}
+): Promise<T> {
+  try {
+    return await doFormRequest<T>(path, formData, options);
+  } catch (error) {
+    const shouldRetry =
+      options.auth !== false &&
+      options.retryOnUnauthorized !== false &&
+      error instanceof ApiClientError &&
+      error.status === 401 &&
+      path !== "/api/v1/auth/refresh" &&
+      path !== "/api/v1/auth/login" &&
+      path !== "/api/v1/auth/bootstrap";
+
+    if (!shouldRetry) throw error;
+
+    await refreshAccessToken();
+    return doFormRequest<T>(path, formData, { ...options, retryOnUnauthorized: false });
+  }
+}
+
 function queryString(params?: Record<string, string | number | undefined>) {
   const search = new URLSearchParams();
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -274,6 +338,30 @@ export const apiClient = {
     request<ServerConfigItem[]>("/api/v1/platform/server-config", { method: "PATCH", body: JSON.stringify(payload) }),
   platformServerPreflight: () => request<PreflightReport>("/api/v1/platform/server-preflight", { method: "POST", body: "{}" }),
   platformPreflightReports: () => request<PreflightReportListResponse>("/api/v1/platform/server-preflight/reports"),
+  backupOverview: () => request<BackupOverviewResponse>("/api/v1/platform/backups/overview").then((response): BackupOverview => response.overview),
+  backups: (page = 1, pageSize = 20) =>
+    request<BackupJobListResponse>(`/api/v1/platform/backups${queryString({ page, page_size: pageSize })}`).then((response): BackupJobList => response.jobs),
+  createBackup: () => request<BackupJobResponse>("/api/v1/platform/backups", { method: "POST", body: "{}" }).then((response): BackupJob => response.job),
+  backupDetail: (id: string) => request<BackupJobResponse>(`/api/v1/platform/backups/${id}`).then((response): BackupJob => response.job),
+  backupDownloadUrl: (id: string) => `/api/v1/platform/backups/${id}/download`,
+  deleteBackup: (id: string) => request<{ ok: boolean }>(`/api/v1/platform/backups/${id}`, { method: "DELETE" }),
+  backupPolicy: () => request<BackupPolicyResponse>("/api/v1/platform/backup-policy").then((response): BackupPolicy => response.policy),
+  updateBackupPolicy: (payload: BackupPolicyPatch) =>
+    request<BackupPolicyResponse>("/api/v1/platform/backup-policy", { method: "PATCH", body: JSON.stringify(payload) }).then((response): BackupPolicy => response.policy),
+  uploadRestorePackage: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return requestForm<RestoreUploadResponse>("/api/v1/platform/restore/upload", formData).then((response): RestoreUpload => response.upload);
+  },
+  validateRestore: (payload: RestorePackageRequest) =>
+    request<RestoreJobResponse>("/api/v1/platform/restore/validate", { method: "POST", body: JSON.stringify(payload) }).then((response): RestoreJob => response.job),
+  dryRunRestore: (payload: RestorePackageRequest) =>
+    request<RestoreJobResponse>("/api/v1/platform/restore/dry-run", { method: "POST", body: JSON.stringify(payload) }).then((response): RestoreJob => response.job),
+  executeRestore: (payload: RestorePackageRequest) =>
+    request<RestoreJobResponse>("/api/v1/platform/restore/execute", { method: "POST", body: JSON.stringify(payload) }).then((response): RestoreJob => response.job),
+  restoreJobs: (page = 1, pageSize = 20) =>
+    request<RestoreJobListResponse>(`/api/v1/platform/restore-jobs${queryString({ page, page_size: pageSize })}`).then((response): RestoreJobList => response.jobs),
+  restoreJob: (id: string) => request<RestoreJobResponse>(`/api/v1/platform/restore-jobs/${id}`).then((response): RestoreJob => response.job),
   platformServerComponents: () => request<ComponentStatus[]>("/api/v1/platform/server-components"),
   platformDeployOptions: () => request<PlatformDeployOptions>("/api/v1/platform/deploy/options"),
   platformDeployPlan: (payload: PlatformDeployPlanRequest) =>

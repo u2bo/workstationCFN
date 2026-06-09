@@ -926,6 +926,190 @@ export interface AuditEventsResponse {
   };
 }
 
+export type BackupJobType = "manual" | "scheduled" | "pre_restore_snapshot" | string;
+export type BackupJobStatus = "pending" | "running" | "succeeded" | "failed" | "canceled" | string;
+export type RestoreJobType = "validate" | "dry_run" | "restore_current" | "restore_migration" | string;
+export type RestoreJobStatus = "pending" | "running" | "succeeded" | "failed" | "canceled" | string;
+
+export interface BackupManifest {
+  format_version: string;
+  backup_id: string;
+  backup_type: string;
+  created_at: string;
+  source_control_plane_id?: string;
+  source_hostname?: string;
+  source_public_base_url?: string;
+  app_version?: string;
+  git_commit?: string;
+  schema_version?: number;
+  backup_scope?: string[];
+  requires_min_app_version?: string;
+  notes?: string;
+}
+
+export interface BackupPolicy {
+  id: string;
+  enabled: boolean;
+  schedule_type: string;
+  schedule_time: string;
+  schedule_weekday: number;
+  retention_count: number;
+  retention_days: number;
+  backup_dir: string;
+  capacity_warning_bytes: number;
+  last_run_at?: number | null;
+  last_status?: string;
+  created_at: number;
+  updated_at: number;
+  updated_by?: string;
+}
+
+export interface BackupPolicyPatch {
+  enabled?: boolean;
+  schedule_type?: string;
+  schedule_time?: string;
+  schedule_weekday?: number;
+  retention_count?: number;
+  retention_days?: number;
+  backup_dir?: string;
+  capacity_warning_bytes?: number;
+}
+
+export interface BackupChecksumFile {
+  path: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+export interface BackupChecksums {
+  files: BackupChecksumFile[];
+}
+
+export interface BackupJob {
+  id: string;
+  job_type: BackupJobType;
+  status: BackupJobStatus;
+  backup_file_name?: string;
+  backup_file_path?: string;
+  backup_size_bytes?: number;
+  backup_scope?: string[];
+  manifest?: BackupManifest;
+  checksums?: BackupChecksums;
+  failure_reason?: string;
+  started_at?: number | null;
+  finished_at?: number | null;
+  created_by?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface BackupJobList {
+  items: BackupJob[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface BackupOverview {
+  policy: BackupPolicy;
+  jobs: BackupJobList;
+  latest_job?: BackupJob;
+}
+
+export interface BackupValidationCheck {
+  name: string;
+  status: "passed" | "failed" | string;
+  message?: string;
+}
+
+export interface BackupPackageValidationReport {
+  valid: boolean;
+  format_version?: string;
+  backup_id?: string;
+  errors: string[];
+  warnings: string[];
+  validated_at: number;
+  status: "valid" | "invalid" | string;
+  checks: BackupValidationCheck[];
+  manifest?: BackupManifest;
+  failure_reason?: string;
+}
+
+export type RestorePrecheckReport = BackupPackageValidationReport;
+
+export interface RestoreImpactSummary {
+  backup_id?: string;
+  target_control_plane?: string;
+  will_restore?: string[];
+  will_overwrite?: string[];
+  warnings?: string[];
+}
+
+export interface RestoreJob {
+  id: string;
+  job_type: RestoreJobType;
+  status: RestoreJobStatus;
+  backup_job_id?: string;
+  uploaded_file_path?: string;
+  manifest?: BackupManifest;
+  precheck_report?: RestorePrecheckReport;
+  impact_summary?: RestoreImpactSummary;
+  failure_reason?: string;
+  started_at?: number | null;
+  finished_at?: number | null;
+  created_by?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface RestoreJobList {
+  items: RestoreJob[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface RestoreUpload {
+  upload_id: string;
+  uploaded_file_ref: string;
+  file_name: string;
+  size_bytes: number;
+}
+
+export interface RestorePackageRequest {
+  upload_id?: string;
+  uploaded_file_ref?: string;
+  package_path?: string;
+}
+
+export interface BackupOverviewResponse {
+  overview: BackupOverview;
+}
+
+export interface BackupPolicyResponse {
+  policy: BackupPolicy;
+}
+
+export interface BackupJobResponse {
+  job: BackupJob;
+}
+
+export interface BackupJobListResponse {
+  jobs: BackupJobList;
+}
+
+export interface RestoreJobResponse {
+  job: RestoreJob;
+}
+
+export interface RestoreJobListResponse {
+  jobs: RestoreJobList;
+}
+
+export interface RestoreUploadResponse {
+  upload: RestoreUpload;
+}
+
 export interface ResourceTopologySummary {
   pool_count?: number;
   node_count?: number;

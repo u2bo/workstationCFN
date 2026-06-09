@@ -11,6 +11,7 @@ const permissionCodes = {
   nodesView: "nodes:view",
   nodesJoin: "nodes:join",
   platformServerView: "platform.server.view",
+  backupView: "backup:view",
   servicesView: "services:view",
   tasksView: "tasks:view",
   tasksSchedulerView: "tasks:scheduler:view",
@@ -32,6 +33,7 @@ test("selectedMenuKey matches the routes", () => {
   assert.equal(selectedMenuKey("#/nodes/discovery"), "nodes");
   assert.equal(selectedMenuKey("#/platform/deploy"), "platform-deploy");
   assert.equal(selectedMenuKey("#/platform/server"), "platform-server");
+  assert.equal(selectedMenuKey("#/platform/backups"), "platform-backups");
 });
 
 test("firstAllowedRoute prefers dashboard and falls back through pages", () => {
@@ -39,6 +41,7 @@ test("firstAllowedRoute prefers dashboard and falls back through pages", () => {
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.opsView] }), "#/ops");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.logsView] }), "#/logs");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.auditView] }), "#/audit-events");
+  assert.equal(firstAllowedRoute({ permissions: [permissionCodes.backupView] }), "#/platform/backups");
   assert.equal(firstAllowedRoute({ permissions: [] }), "#/login");
 });
 
@@ -74,6 +77,19 @@ test("buildNavItems exposes items only when allowed", () => {
   const serverOnlyItems = buildNavItems({ permissions: [permissionCodes.platformServerView] });
   assert.deepEqual(serverOnlyItems.map((item) => item.key), ["platform"]);
   assert.deepEqual(serverOnlyItems[0]?.children?.map((item) => item.key), ["platform-server"]);
+
+  const backupOnlyItems = buildNavItems({ permissions: [permissionCodes.backupView] });
+  assert.deepEqual(backupOnlyItems.map((item) => item.key), ["platform"]);
+  assert.deepEqual(backupOnlyItems[0]?.children?.map((item) => item.key), ["platform-backups"]);
+});
+
+test("buildNavItems places backup restore under platform management", () => {
+  const items = buildNavItems({
+    permissions: [permissionCodes.nodesJoin, permissionCodes.platformServerView, permissionCodes.backupView]
+  });
+
+  assert.deepEqual(items.map((item) => item.key), ["platform"]);
+  assert.deepEqual(items[0]?.children?.map((item) => item.key), ["platform-deploy", "platform-server", "platform-backups"]);
 });
 
 test("buildNavItems uses the updated management labels", () => {
