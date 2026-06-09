@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,6 +21,8 @@ func main() {
 	defer app.Close()
 	stopHealthLoop := app.StartHealthLoop(60 * time.Second)
 	defer stopHealthLoop()
+	stopBackgroundWorkers := app.StartBackgroundWorkers(context.Background())
+	defer stopBackgroundWorkers()
 
 	addr := ":" + config.Port
 	if config.Addr != "" {

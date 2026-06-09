@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestDisplayControlPlaneURL(t *testing.T) {
 	testCases := []struct {
@@ -32,4 +35,28 @@ func TestDisplayControlPlaneURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAppBackgroundWorkersIncludeBackupScheduler(t *testing.T) {
+	app, err := newApp(appConfig{
+		DBPath:    filepath.Join(t.TempDir(), "workstation.db"),
+		PublicDir: filepath.Join("..", "..", "frontend"),
+		DryRun:    true,
+	})
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+
+	workers := app.backgroundWorkers()
+
+	for _, worker := range workers {
+		if worker.Name == "backup_scheduler" {
+			if worker.Start == nil {
+				t.Fatal("backup scheduler worker has no start function")
+			}
+			return
+		}
+	}
+	t.Fatalf("expected backup_scheduler worker, got %+v", workers)
 }

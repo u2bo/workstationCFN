@@ -57,18 +57,18 @@ func (p BackupPolicy) Validate() error {
 			Message: "schedule_weekday must be between 1 and 7",
 		})
 	}
-	if p.RetentionCount < 1 || p.RetentionCount > 10000 {
+	if p.RetentionCount < 1 {
 		fieldErrors = append(fieldErrors, FieldError{
 			Field:   "retention_count",
 			Code:    "invalid",
-			Message: "retention_count must be between 1 and 10000",
+			Message: "retention_count must be at least 1",
 		})
 	}
-	if p.RetentionDays < 1 || p.RetentionDays > 36500 {
+	if p.RetentionDays < 1 {
 		fieldErrors = append(fieldErrors, FieldError{
 			Field:   "retention_days",
 			Code:    "invalid",
-			Message: "retention_days must be between 1 and 36500",
+			Message: "retention_days must be at least 1",
 		})
 	}
 	if err := validateBackupPolicyDir(p.BackupDir); err != nil {
@@ -78,11 +78,11 @@ func (p BackupPolicy) Validate() error {
 			Message: err.Error(),
 		})
 	}
-	if p.CapacityWarningBytes < 0 || p.CapacityWarningBytes > 1<<60 {
+	if p.CapacityWarningBytes < 0 {
 		fieldErrors = append(fieldErrors, FieldError{
 			Field:   "capacity_warning_bytes",
 			Code:    "invalid",
-			Message: "capacity_warning_bytes must be between 0 and 1 EiB",
+			Message: "capacity_warning_bytes must be at least 0",
 		})
 	}
 	if len(fieldErrors) > 0 {
@@ -398,6 +398,11 @@ func parseScheduleTime(value string) (int, int, bool) {
 func validScheduleTime(value string) bool {
 	if len(value) != len("HH:mm") || value[2] != ':' {
 		return false
+	}
+	for _, index := range []int{0, 1, 3, 4} {
+		if value[index] < '0' || value[index] > '9' {
+			return false
+		}
 	}
 	hour, err := strconv.Atoi(value[:2])
 	if err != nil {

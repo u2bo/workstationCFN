@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 type fakeRuntime struct {
 	closeCount      int
 	healthIntervals []time.Duration
+	workerStarts    int
 	handler         http.Handler
 }
 
@@ -28,6 +30,14 @@ func (f *fakeRuntime) Routes() http.Handler {
 
 func (f *fakeRuntime) StartHealthLoop(interval time.Duration) func() {
 	f.healthIntervals = append(f.healthIntervals, interval)
+	return func() {}
+}
+
+func (f *fakeRuntime) StartBackgroundWorkers(ctx context.Context) func() {
+	if ctx == nil {
+		panic("background worker context is required")
+	}
+	f.workerStarts++
 	return func() {}
 }
 
@@ -60,6 +70,12 @@ func TestNewBuildsRuntimeWithFactoryAndDelegates(t *testing.T) {
 	stop()
 	if len(runtime.healthIntervals) != 1 || runtime.healthIntervals[0] != 45*time.Second {
 		t.Fatalf("unexpected health loop calls: %+v", runtime.healthIntervals)
+	}
+
+	stopWorkers := app.StartBackgroundWorkers(context.Background())
+	stopWorkers()
+	if runtime.workerStarts != 1 {
+		t.Fatalf("expected background workers to start once, got %d", runtime.workerStarts)
 	}
 
 	if err := app.Close(); err != nil {

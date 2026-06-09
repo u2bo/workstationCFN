@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -34,4 +35,8 @@ func (r *runtimeAdapter) Routes() http.Handler {
 
 func (r *runtimeAdapter) StartHealthLoop(interval time.Duration) func() {
 	return serverapp.StartHealthLoop(interval, r.app.runHealthChecksOnce)
+}
+
+func (r *runtimeAdapter) StartBackgroundWorkers(ctx context.Context) func() {
+	return serverapp.StartBackgroundWorkers(ctx, r.app.backgroundWorkers())
 }

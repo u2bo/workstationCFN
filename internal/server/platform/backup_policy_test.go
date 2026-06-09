@@ -18,12 +18,27 @@ import (
 )
 
 func TestBackupPolicyValidationRejectsInvalidScheduleTime(t *testing.T) {
+	for _, value := range []string{"24:00", "+1:00", "12:+0"} {
+		t.Run(value, func(t *testing.T) {
+			policy := backupPolicyForPolicyTest(t)
+			policy.ScheduleTime = value
+
+			err := policy.Validate()
+
+			assertBackupPolicyFieldError(t, err, "schedule_time")
+		})
+	}
+}
+
+func TestBackupPolicyValidationAllowsLargeRetentionAndCapacityValues(t *testing.T) {
 	policy := backupPolicyForPolicyTest(t)
-	policy.ScheduleTime = "24:00"
+	policy.RetentionCount = 10001
+	policy.RetentionDays = 36501
+	policy.CapacityWarningBytes = (int64(1) << 60) + 1
 
-	err := policy.Validate()
-
-	assertBackupPolicyFieldError(t, err, "schedule_time")
+	if err := policy.Validate(); err != nil {
+		t.Fatalf("expected large positive retention/capacity values to be valid, got %v", err)
+	}
 }
 
 func TestBackupPolicyValidationWeeklyRequiresWeekdayOneThroughSeven(t *testing.T) {
