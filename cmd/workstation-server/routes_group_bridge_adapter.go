@@ -1,6 +1,23 @@
 package main
 
-import serverapp "workstation-cfn/internal/server/app"
+import (
+	"net/http"
+
+	serverapp "workstation-cfn/internal/server/app"
+)
+
+type controlPlaneObservabilityBindings struct {
+	DashboardOverview http.Handler
+	ResourceTopology  http.Handler
+	Alerts            http.Handler
+	AlertRoute        http.Handler
+	Logs              http.Handler
+	LogsSummary       http.Handler
+	OpsWorkbench      http.Handler
+	AuditEvents       http.Handler
+	AuditEventRoute   http.Handler
+	AuditEventsExport http.Handler
+}
 
 func (b controlPlaneServiceBindings) toAppRoutes() serverapp.ControlPlaneServiceRoutes {
 	return serverapp.ControlPlaneServiceRoutes{

@@ -2,19 +2,6 @@ package main
 
 import "net/http"
 
-type controlPlaneObservabilityBindings struct {
-	DashboardOverview http.Handler
-	ResourceTopology  http.Handler
-	Alerts            http.Handler
-	AlertRoute        http.Handler
-	Logs              http.Handler
-	LogsSummary       http.Handler
-	OpsWorkbench      http.Handler
-	AuditEvents       http.Handler
-	AuditEventRoute   http.Handler
-	AuditEventsExport http.Handler
-}
-
 func controlPlaneObservabilityRouteBindings(a *app) controlPlaneObservabilityBindings {
 	observability := a.observabilityHandlers()
 	topology := a.topologyHandlers()
