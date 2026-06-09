@@ -20,9 +20,10 @@ func (a *app) authService() serveriam.AuthService {
 
 func (a *app) authHandlers() serveriam.Handlers {
 	return serveriam.Handlers{
-		DB:           a.sqlDB,
-		AuthService:  a.authService(),
-		PasswordHash: passwordHash,
+		DB:            a.sqlDB,
+		AuthService:   a.authService(),
+		PasswordHash:  passwordHash,
+		AuditRecorder: a.auditRecorder(),
 		CookieConfig: serveriam.RefreshCookieConfig{
 			Secure:          a.authRuntime.CookieSecure,
 			SameSite:        a.authRuntime.CookieSameSite,
@@ -33,18 +34,20 @@ func (a *app) authHandlers() serveriam.Handlers {
 
 func (a *app) roleHandlers() serveriam.RoleHandlers {
 	return serveriam.RoleHandlers{
-		DB:        a.sqlDB,
-		NowMillis: contextNow,
-		RandomID:  randomID,
+		DB:            a.sqlDB,
+		NowMillis:     contextNow,
+		RandomID:      randomID,
+		AuditRecorder: a.auditRecorder(),
 	}
 }
 
 func (a *app) userHandlers() serveriam.UserHandlers {
 	return serveriam.UserHandlers{
-		DB:           a.sqlDB,
-		AuthService:  a.authService(),
-		NowMillis:    contextNow,
-		RandomID:     randomID,
-		PasswordHash: passwordHash,
+		DB:            a.sqlDB,
+		AuthService:   a.authService(),
+		NowMillis:     contextNow,
+		RandomID:      randomID,
+		PasswordHash:  passwordHash,
+		AuditRecorder: a.auditRecorder(),
 	}
 }

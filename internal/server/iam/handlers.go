@@ -8,13 +8,15 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type Handlers struct {
-	DB           *sql.DB
-	AuthService  AuthService
-	PasswordHash func(string) string
-	CookieConfig RefreshCookieConfig
+	DB            *sql.DB
+	AuthService   AuthService
+	PasswordHash  func(string) string
+	CookieConfig  RefreshCookieConfig
+	AuditRecorder shared.AuditRecorder
 }
 
 type InitialAdminRequest struct {
@@ -120,6 +122,18 @@ func (h Handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 	row, err := GetUserByUsername(r.Context(), h.DB, req.Username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if auditErr := h.recordAudit(r, auditActorFromRequestUsername(r, req.Username), shared.AuditEvent{
+				Module:        auditModuleAuth,
+				Action:        "login",
+				ObjectType:    "user",
+				ObjectName:    req.Username,
+				Result:        shared.AuditResultFailure,
+				FailureReason: "invalid username or password",
+				Metadata:      map[string]any{"username": req.Username},
+			}); auditErr != nil {
+				httpapi.WriteError(w, auditErr)
+				return
+			}
 			httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Message: "invalid username or password"})
 			return
 		}
@@ -127,10 +141,36 @@ func (h Handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if row.PasswordHash != h.passwordHashValue(req.Password) {
+		if auditErr := h.recordAudit(r, auditActorFromRequestUsername(r, req.Username), shared.AuditEvent{
+			Module:        auditModuleAuth,
+			Action:        "login",
+			ObjectType:    "user",
+			ObjectID:      row.ID,
+			ObjectName:    row.Username,
+			Result:        shared.AuditResultFailure,
+			FailureReason: "invalid username or password",
+			Metadata:      map[string]any{"username": req.Username},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Message: "invalid username or password"})
 		return
 	}
 	if row.Status != "active" || (row.RoleStatus != "" && row.RoleStatus != "active") {
+		if auditErr := h.recordAudit(r, auditActorFromRequestUsername(r, req.Username), shared.AuditEvent{
+			Module:        auditModuleAuth,
+			Action:        "login",
+			ObjectType:    "user",
+			ObjectID:      row.ID,
+			ObjectName:    row.Username,
+			Result:        shared.AuditResultFailure,
+			FailureReason: "user is disabled",
+			Metadata:      map[string]any{"username": req.Username},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Message: "user is disabled"})
 		return
 	}
@@ -138,6 +178,18 @@ func (h Handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 	bundle, err := h.AuthService.CreateSession(r.Context(), row.ID, r)
 	if err != nil {
 		httpapi.WriteError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, auditActorFromRequestUser(r, bundle.Response.User), shared.AuditEvent{
+		Module:     auditModuleAuth,
+		Action:     "login",
+		ObjectType: "user",
+		ObjectID:   bundle.Response.User.ID,
+		ObjectName: bundle.Response.User.Username,
+		Result:     shared.AuditResultSuccess,
+		Metadata:   map[string]any{"session_id": bundle.SessionID},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
 		return
 	}
 	h.setRefreshCookie(w, bundle.RefreshToken)
@@ -186,6 +238,17 @@ func (h Handlers) handleLogout(w http.ResponseWriter, r *http.Request, user Auth
 		httpapi.WriteError(w, err)
 		return
 	}
+	if auditErr := h.recordAudit(r, auditActorFromRequestUser(r, user), shared.AuditEvent{
+		Module:     auditModuleAuth,
+		Action:     "logout",
+		ObjectType: "session",
+		ObjectID:   user.SessionID,
+		ObjectName: user.Username,
+		Result:     shared.AuditResultSuccess,
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	h.clearRefreshCookie(w)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -197,6 +260,17 @@ func (h Handlers) handleLogoutAll(w http.ResponseWriter, r *http.Request, user A
 	}
 	if err := h.AuthService.RevokeAllSessionsAndBumpUser(r.Context(), user.ID); err != nil {
 		httpapi.WriteError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, auditActorFromRequestUser(r, user), shared.AuditEvent{
+		Module:     auditModuleAuth,
+		Action:     "logout_all",
+		ObjectType: "user",
+		ObjectID:   user.ID,
+		ObjectName: user.Username,
+		Result:     shared.AuditResultSuccess,
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
 		return
 	}
 	h.clearRefreshCookie(w)

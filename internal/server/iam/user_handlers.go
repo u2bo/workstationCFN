@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type ManagedUserPayload struct {
@@ -24,11 +25,12 @@ type ManagedUserPayload struct {
 }
 
 type UserHandlers struct {
-	DB           *sql.DB
-	AuthService  AuthService
-	NowMillis    func(context.Context) int64
-	RandomID     func(string) (string, error)
-	PasswordHash func(string) string
+	DB            *sql.DB
+	AuthService   AuthService
+	NowMillis     func(context.Context) int64
+	RandomID      func(string) (string, error)
+	PasswordHash  func(string) string
+	AuditRecorder shared.AuditRecorder
 }
 
 func (h UserHandlers) HandleUsers(w http.ResponseWriter, r *http.Request, actor AuthUser) {
@@ -107,6 +109,25 @@ func (h UserHandlers) HandleUsers(w http.ResponseWriter, r *http.Request, actor 
 		payload, err := h.managedUserPayloadByID(r.Context(), userID)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+			Module:     auditModuleUsers,
+			Action:     "create",
+			ObjectType: "user",
+			ObjectID:   userID,
+			ObjectName: payload.Username,
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"username":     payload.Username,
+				"display_name": payload.DisplayName,
+				"description":  payload.Description,
+				"role_id":      payload.RoleID,
+				"role_code":    payload.RoleCode,
+				"status":       payload.Status,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, payload)
@@ -218,6 +239,23 @@ func (h UserHandlers) handleUserPatch(w http.ResponseWriter, r *http.Request, ac
 		httpapi.WriteError(w, err)
 		return
 	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleUsers,
+		Action:     "update",
+		ObjectType: "user",
+		ObjectID:   userID,
+		ObjectName: payload.Username,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"display_name": payload.DisplayName,
+			"description":  payload.Description,
+			"role_id":      payload.RoleID,
+			"role_code":    payload.RoleCode,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, payload)
 }
 
@@ -257,6 +295,20 @@ func (h UserHandlers) handleUserResetPassword(w http.ResponseWriter, r *http.Req
 		httpapi.WriteError(w, err)
 		return
 	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleUsers,
+		Action:     "reset_password",
+		ObjectType: "user",
+		ObjectID:   userID,
+		ObjectName: user.Username,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"password_changed": true,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -290,6 +342,24 @@ func (h UserHandlers) handleUserStatusAction(w http.ResponseWriter, r *http.Requ
 		httpapi.WriteError(w, err)
 		return
 	}
+	action := "enable"
+	if status == "disabled" {
+		action = "disable"
+	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleUsers,
+		Action:     action,
+		ObjectType: "user",
+		ObjectID:   userID,
+		ObjectName: user.Username,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"status": status,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -320,12 +390,33 @@ func (h UserHandlers) handleUserDelete(w http.ResponseWriter, r *http.Request, a
 		httpapi.WriteError(w, err)
 		return
 	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleUsers,
+		Action:     "delete",
+		ObjectType: "user",
+		ObjectID:   userID,
+		ObjectName: user.Username,
+		Result:     shared.AuditResultSuccess,
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h UserHandlers) handleUserLogoutAll(w http.ResponseWriter, r *http.Request, actor AuthUser, userID string) {
 	if err := h.AuthService.RevokeAllSessionsAndBumpUser(r.Context(), userID); err != nil {
 		httpapi.WriteError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleUsers,
+		Action:     "logout_all",
+		ObjectType: "user",
+		ObjectID:   userID,
+		Result:     shared.AuditResultSuccess,
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

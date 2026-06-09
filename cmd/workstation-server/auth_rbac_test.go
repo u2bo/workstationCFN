@@ -293,6 +293,14 @@ func TestViewerCannotJoinDeleteOrDeploy(t *testing.T) {
 	if res.Code != http.StatusForbidden {
 		t.Fatalf("expected viewer isolate forbidden, got %d body=%s", res.Code, res.Body.String())
 	}
+
+	var deniedCount int
+	if err := app.sqlDB.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE module = 'auth' AND action = 'access_denied' AND result = 'denied' AND actor_username = ?`, "viewer1").Scan(&deniedCount); err != nil {
+		t.Fatalf("query access denied audit events: %v", err)
+	}
+	if deniedCount < 6 {
+		t.Fatalf("expected viewer access denials to be audited, got %d", deniedCount)
+	}
 }
 
 func TestAccessTokenRejectedAfterUserOrRoleVersionChanges(t *testing.T) {

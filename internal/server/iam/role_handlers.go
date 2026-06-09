@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type ManagedRolePayload struct {
@@ -22,9 +23,10 @@ type ManagedRolePayload struct {
 }
 
 type RoleHandlers struct {
-	DB        *sql.DB
-	NowMillis func(context.Context) int64
-	RandomID  func(string) (string, error)
+	DB            *sql.DB
+	NowMillis     func(context.Context) int64
+	RandomID      func(string) (string, error)
+	AuditRecorder shared.AuditRecorder
 }
 
 func (h RoleHandlers) HandlePermissionCatalog(w http.ResponseWriter, r *http.Request, actor AuthUser) {
@@ -98,6 +100,24 @@ func (h RoleHandlers) HandleRoles(w http.ResponseWriter, r *http.Request, actor 
 		payload, err := h.managedRolePayloadByID(r.Context(), roleID)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+			Module:     auditModuleRoles,
+			Action:     "create",
+			ObjectType: "role",
+			ObjectID:   payload.ID,
+			ObjectName: payload.Name,
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"code":        payload.Code,
+				"name":        payload.Name,
+				"description": payload.Description,
+				"permissions": payload.Permissions,
+				"status":      payload.Status,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, payload)
@@ -181,6 +201,23 @@ func (h RoleHandlers) handleRoleClone(w http.ResponseWriter, r *http.Request, ac
 		httpapi.WriteError(w, err)
 		return
 	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleRoles,
+		Action:     "clone",
+		ObjectType: "role",
+		ObjectID:   payload.ID,
+		ObjectName: payload.Name,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"source_role_id": roleID,
+			"code":           payload.Code,
+			"name":           payload.Name,
+			"permissions":    payload.Permissions,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSONStatus(w, http.StatusCreated, payload)
 }
 
@@ -245,6 +282,29 @@ func (h RoleHandlers) handleRolePatch(w http.ResponseWriter, r *http.Request, ac
 		httpapi.WriteError(w, err)
 		return
 	}
+	action := "update"
+	if !SameStringSet(req.Permissions, current.Permissions) {
+		action = "update_permissions"
+	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleRoles,
+		Action:     action,
+		ObjectType: "role",
+		ObjectID:   roleID,
+		ObjectName: payload.Name,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"name":               payload.Name,
+			"description":        payload.Description,
+			"status":             payload.Status,
+			"permissions":        payload.Permissions,
+			"previous_perms":     current.Permissions,
+			"permission_version": payload.PermissionVersion,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, payload)
 }
 
@@ -273,6 +333,17 @@ func (h RoleHandlers) handleRoleDelete(w http.ResponseWriter, r *http.Request, a
 	}
 	if err := DeleteManagedRole(r.Context(), h.DB, roleID); err != nil {
 		httpapi.WriteError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     auditModuleRoles,
+		Action:     "delete",
+		ObjectType: "role",
+		ObjectID:   roleID,
+		ObjectName: role.Name,
+		Result:     shared.AuditResultSuccess,
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

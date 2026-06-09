@@ -40,9 +40,17 @@ func (r DBAuditRecorder) RecordWithActor(ctx context.Context, actor AuditActorCo
 	return err
 }
 
+func (r DBAuditRecorder) RecordAudit(ctx context.Context, actor shared.AuditActor, event shared.AuditEvent) error {
+	return r.RecordWithActor(ctx, actor, event)
+}
+
 type NoopAuditRecorder struct{}
 
 func (NoopAuditRecorder) Record(context.Context, AuditEventInput) error {
+	return nil
+}
+
+func (NoopAuditRecorder) RecordAudit(context.Context, shared.AuditActor, shared.AuditEvent) error {
 	return nil
 }
 

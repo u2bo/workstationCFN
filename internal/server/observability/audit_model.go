@@ -1,40 +1,22 @@
 package observability
 
-const (
-	AuditResultSuccess = "success"
-	AuditResultFailure = "failure"
-	AuditResultDenied  = "denied"
+import "workstation-cfn/internal/server/shared"
 
-	AuditClientWebConsole    = "web_console"
-	AuditClientAPIClient     = "api_client"
-	AuditClientInstallWizard = "install_wizard"
-	AuditClientSystemSetup   = "system_setup"
-	AuditClientUnknown       = "unknown"
+const (
+	AuditResultSuccess = shared.AuditResultSuccess
+	AuditResultFailure = shared.AuditResultFailure
+	AuditResultDenied  = shared.AuditResultDenied
+
+	AuditClientWebConsole    = shared.AuditClientWebConsole
+	AuditClientAPIClient     = shared.AuditClientAPIClient
+	AuditClientInstallWizard = shared.AuditClientInstallWizard
+	AuditClientSystemSetup   = shared.AuditClientSystemSetup
+	AuditClientUnknown       = shared.AuditClientUnknown
 )
 
-type AuditActorContext struct {
-	RequestID   string
-	UserID      string
-	Username    string
-	DisplayName string
-	RoleCode    string
-	ClientType  string
-	ClientName  string
-	UserAgent   string
-	IPAddress   string
-}
+type AuditActorContext = shared.AuditActor
 
-type AuditEventInput struct {
-	Module        string
-	Action        string
-	ObjectType    string
-	ObjectID      string
-	ObjectName    string
-	Result        string
-	FailureReason string
-	ChangeSummary map[string]any
-	Metadata      map[string]any
-}
+type AuditEventInput = shared.AuditEvent
 
 type AuditEventCreateRequest struct {
 	NewID      string
