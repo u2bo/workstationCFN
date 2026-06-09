@@ -325,8 +325,8 @@ func normalizeAuditEventFilter(filter AuditEventFilter) AuditEventFilter {
 	if filter.PageSize <= 0 {
 		filter.PageSize = 20
 	}
-	if filter.PageSize > 200 {
-		filter.PageSize = 200
+	if filter.PageSize > 10000 {
+		filter.PageSize = 10000
 	}
 	return filter
 }

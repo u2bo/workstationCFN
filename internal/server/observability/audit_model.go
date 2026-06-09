@@ -88,3 +88,71 @@ type AuditEventPage struct {
 	Total      int
 	TotalPages int
 }
+
+type AuditEventResponse struct {
+	ID               string `json:"id"`
+	EventTime        string `json:"event_time"`
+	RequestID        string `json:"request_id,omitempty"`
+	ActorUserID      string `json:"actor_user_id,omitempty"`
+	ActorUsername    string `json:"actor_username,omitempty"`
+	ActorDisplayName string `json:"actor_display_name,omitempty"`
+	ClientType       string `json:"client_type"`
+	ClientName       string `json:"client_name"`
+	IPAddress        string `json:"ip_address,omitempty"`
+	Module           string `json:"module"`
+	Action           string `json:"action"`
+	ObjectType       string `json:"object_type"`
+	ObjectID         string `json:"object_id,omitempty"`
+	ObjectName       string `json:"object_name,omitempty"`
+	Result           string `json:"result"`
+	FailureReason    string `json:"failure_reason,omitempty"`
+}
+
+type AuditEventDetailResponse struct {
+	AuditEventResponse
+	ActorRoleCode string         `json:"actor_role_code,omitempty"`
+	UserAgent     string         `json:"user_agent,omitempty"`
+	ChangeSummary map[string]any `json:"change_summary"`
+	Metadata      map[string]any `json:"metadata"`
+	CreatedAt     string         `json:"created_at"`
+}
+
+func AuditEventResponsesFromRecords(records []AuditEventRecord) []AuditEventResponse {
+	items := make([]AuditEventResponse, 0, len(records))
+	for _, record := range records {
+		items = append(items, AuditEventResponseFromRecord(record))
+	}
+	return items
+}
+
+func AuditEventResponseFromRecord(record AuditEventRecord) AuditEventResponse {
+	return AuditEventResponse{
+		ID:               record.ID,
+		EventTime:        iso(record.EventTime),
+		RequestID:        record.RequestID,
+		ActorUserID:      record.ActorUserID,
+		ActorUsername:    record.ActorUsername,
+		ActorDisplayName: record.ActorDisplayName,
+		ClientType:       record.ClientType,
+		ClientName:       record.ClientName,
+		IPAddress:        record.IPAddress,
+		Module:           record.Module,
+		Action:           record.Action,
+		ObjectType:       record.ObjectType,
+		ObjectID:         record.ObjectID,
+		ObjectName:       record.ObjectName,
+		Result:           record.Result,
+		FailureReason:    record.FailureReason,
+	}
+}
+
+func AuditEventDetailResponseFromRecord(record AuditEventRecord) AuditEventDetailResponse {
+	return AuditEventDetailResponse{
+		AuditEventResponse: AuditEventResponseFromRecord(record),
+		ActorRoleCode:      record.ActorRoleCode,
+		UserAgent:          record.UserAgent,
+		ChangeSummary:      record.ChangeSummary,
+		Metadata:           record.Metadata,
+		CreatedAt:          iso(record.CreatedAt),
+	}
+}

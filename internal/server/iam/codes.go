@@ -44,6 +44,8 @@ const (
 	PermissionAlertsResolve           = "alerts:resolve"
 	PermissionLogsView                = "logs:view"
 	PermissionOpsWorkbenchView        = "ops:view"
+	PermissionAuditView               = "audit:view"
+	PermissionAuditExport             = "audit:export"
 	PermissionUsersView               = "users:view"
 	PermissionUsersCreate             = "users:create"
 	PermissionUsersUpdate             = "users:update"

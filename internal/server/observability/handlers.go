@@ -14,12 +14,14 @@ import (
 )
 
 type Handlers struct {
-	DB                *sql.DB
-	NowMillis         func(context.Context) int64
-	NewID             func(string) string
-	AckPermission     string
-	ResolvePermission string
-	K3sStatus         func(*http.Request) map[string]any
+	DB                    *sql.DB
+	NowMillis             func(context.Context) int64
+	NewID                 func(string) string
+	AckPermission         string
+	ResolvePermission     string
+	AuditExportPermission string
+	AuditContextOptions   AuditContextOptions
+	K3sStatus             func(*http.Request) map[string]any
 }
 
 func (h Handlers) HandleAlerts(w http.ResponseWriter, r *http.Request, _ iam.AuthUser) {

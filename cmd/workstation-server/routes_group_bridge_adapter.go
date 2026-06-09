@@ -23,6 +23,9 @@ func (b controlPlaneObservabilityBindings) toAppRoutes() serverapp.ControlPlaneO
 		Logs:              b.Logs,
 		LogsSummary:       b.LogsSummary,
 		OpsWorkbench:      b.OpsWorkbench,
+		AuditEvents:       b.AuditEvents,
+		AuditEventRoute:   b.AuditEventRoute,
+		AuditEventsExport: b.AuditEventsExport,
 	}
 }
 

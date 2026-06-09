@@ -44,6 +44,9 @@ func TestBuiltinRolesExposePermissionCatalog(t *testing.T) {
 	if len(catalog) == 0 {
 		t.Fatal("expected non-empty permission catalog")
 	}
+	if !stringSliceContains(catalog, PermissionAuditView) || !stringSliceContains(catalog, PermissionAuditExport) {
+		t.Fatalf("permission catalog should include audit permissions, got %+v", catalog)
+	}
 
 	roles := BuiltinRoles()
 	if len(roles) != 3 {
@@ -63,6 +66,29 @@ func TestBuiltinRolesExposePermissionCatalog(t *testing.T) {
 	if !SameStringSet(admin.Permissions, catalog) {
 		t.Fatalf("admin permissions=%v, want catalog %v", admin.Permissions, catalog)
 	}
+
+	rolePermissions := map[string][]string{}
+	for _, role := range roles {
+		rolePermissions[role.Code] = role.Permissions
+	}
+	if !stringSliceContains(rolePermissions["operator"], PermissionAuditView) {
+		t.Fatalf("operator should include %s, got %+v", PermissionAuditView, rolePermissions["operator"])
+	}
+	if stringSliceContains(rolePermissions["operator"], PermissionAuditExport) {
+		t.Fatalf("operator should not include %s, got %+v", PermissionAuditExport, rolePermissions["operator"])
+	}
+	if stringSliceContains(rolePermissions["viewer"], PermissionAuditView) || stringSliceContains(rolePermissions["viewer"], PermissionAuditExport) {
+		t.Fatalf("viewer should not include audit permissions, got %+v", rolePermissions["viewer"])
+	}
+}
+
+func stringSliceContains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func newRoleSeedTestDB(t *testing.T) *sql.DB {

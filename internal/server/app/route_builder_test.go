@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,17 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 		Services: ControlPlaneServiceRoutes{
 			Templates: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("templates"))
+			}),
+		},
+		Observability: ControlPlaneObservabilityRoutes{
+			AuditEvents: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("audit-events"))
+			}),
+			AuditEventRoute: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("audit-event"))
+			}),
+			AuditEventsExport: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("audit-export"))
 			}),
 		},
 		Platform: ControlPlanePlatformRoutes{
@@ -128,6 +140,9 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 	if got := options.Header().Get("access-control-allow-origin"); got != "*" {
 		t.Fatalf("cors allow-origin=%q", got)
 	}
+	if got := options.Header().Get("access-control-allow-headers"); !strings.Contains(got, "x-workstation-client") {
+		t.Fatalf("cors allow-headers should include x-workstation-client, got %q", got)
+	}
 
 	platformRoutes := map[string]string{
 		"/api/v1/install/state":                     "install-state",
@@ -141,6 +156,19 @@ func TestBuildControlPlaneMuxRegistersCoreRoutes(t *testing.T) {
 		"/api/v1/platform/server-components":        "server-components",
 	}
 	for path, want := range platformRoutes {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Body.String() != want {
+			t.Fatalf("%s body=%q want %q", path, recorder.Body.String(), want)
+		}
+	}
+
+	auditRoutes := map[string]string{
+		"/api/v1/audit-events":            "audit-events",
+		"/api/v1/audit-events/aud_1":      "audit-event",
+		"/api/v1/audit-events/export.csv": "audit-export",
+	}
+	for path, want := range auditRoutes {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Body.String() != want {

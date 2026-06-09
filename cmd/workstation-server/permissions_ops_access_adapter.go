@@ -11,6 +11,8 @@ const (
 	permAlertsAcknowledge = serveriam.PermissionAlertsAcknowledge
 	permAlertsResolve     = serveriam.PermissionAlertsResolve
 	permLogsView          = serveriam.PermissionLogsView
+	permAuditView         = serveriam.PermissionAuditView
+	permAuditExport       = serveriam.PermissionAuditExport
 
 	permUsersView          = serveriam.PermissionUsersView
 	permUsersCreate        = serveriam.PermissionUsersCreate

@@ -44,6 +44,9 @@ type ControlPlaneObservabilityRoutes struct {
 	Logs              http.Handler
 	LogsSummary       http.Handler
 	OpsWorkbench      http.Handler
+	AuditEvents       http.Handler
+	AuditEventRoute   http.Handler
+	AuditEventsExport http.Handler
 }
 
 type ControlPlaneNodeRoutes struct {
@@ -176,6 +179,9 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/v1/logs", routes.Observability.Logs)
 	registerRoute(mux, "/api/v1/logs/summary", routes.Observability.LogsSummary)
 	registerRoute(mux, "/api/v1/ops/workbench", routes.Observability.OpsWorkbench)
+	registerRoute(mux, "/api/v1/audit-events/export.csv", routes.Observability.AuditEventsExport)
+	registerRoute(mux, "/api/v1/audit-events", routes.Observability.AuditEvents)
+	registerRoute(mux, "/api/v1/audit-events/", routes.Observability.AuditEventRoute)
 
 	registerRoute(mux, "/api/v1/services/deploy/validate", routes.Services.DeployValidate)
 	registerRoute(mux, "/api/v1/services", routes.Services.Services)
@@ -227,7 +233,7 @@ func CORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("access-control-allow-origin", "*")
 		w.Header().Set("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-		w.Header().Set("access-control-allow-headers", "content-type,authorization")
+		w.Header().Set("access-control-allow-headers", "content-type,authorization,x-workstation-client")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

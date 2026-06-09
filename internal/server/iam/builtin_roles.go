@@ -58,6 +58,8 @@ func PermissionCatalog() []string {
 		PermissionAlertsResolve,
 		PermissionLogsView,
 		PermissionOpsWorkbenchView,
+		PermissionAuditView,
+		PermissionAuditExport,
 		PermissionUsersView,
 		PermissionUsersCreate,
 		PermissionUsersUpdate,
@@ -121,6 +123,7 @@ func BuiltinRoles() []BuiltinRoleSeed {
 				"alerts:resolve",
 				"logs:view",
 				"ops:view",
+				"audit:view",
 			},
 		},
 		{
