@@ -174,7 +174,11 @@ func TestBackupPermission(t *testing.T) {
 		{name: "download backup", path: "/api/v1/platform/backups/backup_1/download", method: http.MethodGet, want: PermissionBackupDownload},
 		{name: "delete backup", path: "/api/v1/platform/backups/backup_1", method: http.MethodDelete, want: PermissionBackupDelete},
 		{name: "update policy", path: "/api/v1/platform/backup-policy", method: http.MethodPatch, want: PermissionBackupPolicyUpdate},
+		{name: "upload restore file", path: "/api/v1/platform/restore/upload", method: http.MethodPost, want: PermissionBackupRestore},
+		{name: "validate restore", path: "/api/v1/platform/restore/validate", method: http.MethodPost, want: PermissionBackupRestore},
+		{name: "dry run restore", path: "/api/v1/platform/restore/dry-run", method: http.MethodPost, want: PermissionBackupRestore},
 		{name: "execute restore", path: "/api/v1/platform/restore/execute", method: http.MethodPost, want: PermissionBackupRestore},
+		{name: "list restore jobs", path: "/api/v1/platform/restore-jobs", method: http.MethodGet, want: PermissionBackupView},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -121,7 +121,7 @@ func BackupPermission(path string, method string) string {
 	switch {
 	case strings.HasSuffix(path, "/download") && method == http.MethodGet:
 		return PermissionBackupDownload
-	case strings.Contains(path, "/restore/execute") && method == http.MethodPost:
+	case strings.HasPrefix(path, "/api/v1/platform/restore/") && method == http.MethodPost:
 		return PermissionBackupRestore
 	case strings.Contains(path, "/backup-policy") && method == http.MethodPatch:
 		return PermissionBackupPolicyUpdate
