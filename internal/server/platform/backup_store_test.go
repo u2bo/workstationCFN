@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -10,9 +11,19 @@ import (
 )
 
 func TestBackupPolicyValidationRejectsBadSchedule(t *testing.T) {
-	policy := BackupPolicy{Enabled: true, ScheduleType: "hourly", ScheduleTime: "02:00"}
-	if err := policy.Validate(); err == nil {
+	policy := validBackupPolicyForTest()
+	policy.ScheduleType = "hourly"
+
+	err := policy.Validate()
+	if err == nil {
 		t.Fatal("expected validation error")
+	}
+	var validationErr BackupPolicyValidationError
+	if !errors.As(err, &validationErr) {
+		t.Fatalf("expected BackupPolicyValidationError, got %T: %v", err, err)
+	}
+	if !backupPolicyFieldErrorContains(validationErr.Fields, "schedule_type") {
+		t.Fatalf("expected schedule_type field error, got %+v", validationErr.Fields)
 	}
 }
 
@@ -70,6 +81,38 @@ func TestBackupStoreUpsertPolicyThenGetOrDefaultPolicy(t *testing.T) {
 
 	if !reflect.DeepEqual(got, policy) {
 		t.Fatalf("policy mismatch:\n got: %+v\nwant: %+v", got, policy)
+	}
+}
+
+func TestBackupStoreUpsertPolicyUpdatesRuntimeStatus(t *testing.T) {
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	firstRunAt := int64(1500)
+	secondRunAt := int64(2500)
+	policy := validBackupPolicyForTest()
+	policy.LastRunAtMillis = &firstRunAt
+	policy.LastStatus = string(JobSucceeded)
+
+	if err := store.UpsertPolicy(context.Background(), policy); err != nil {
+		t.Fatalf("insert policy: %v", err)
+	}
+
+	policy.LastRunAtMillis = &secondRunAt
+	policy.LastStatus = string(JobFailed)
+	policy.UpdatedAtMillis = 3000
+	if err := store.UpsertPolicy(context.Background(), policy); err != nil {
+		t.Fatalf("update policy runtime status: %v", err)
+	}
+
+	got, err := store.GetOrDefaultPolicy(context.Background(), RuntimeEnvironment{}, 4000)
+	if err != nil {
+		t.Fatalf("read policy: %v", err)
+	}
+	if got.LastRunAtMillis == nil || *got.LastRunAtMillis != secondRunAt {
+		t.Fatalf("expected last_run_at %d, got %+v", secondRunAt, got.LastRunAtMillis)
+	}
+	if got.LastStatus != string(JobFailed) {
+		t.Fatalf("expected last_status %q, got %q", JobFailed, got.LastStatus)
 	}
 }
 
@@ -290,4 +333,30 @@ CREATE TABLE backup_policies (
 		t.Fatalf("create backup store tables: %v", err)
 	}
 	return sqlDB
+}
+
+func validBackupPolicyForTest() BackupPolicy {
+	return BackupPolicy{
+		ID:                   DefaultBackupPolicyID,
+		Enabled:              true,
+		ScheduleType:         "daily",
+		ScheduleTime:         "02:00",
+		ScheduleWeekday:      1,
+		RetentionCount:       7,
+		RetentionDays:        30,
+		BackupDir:            "/data/backups",
+		CapacityWarningBytes: 5368709120,
+		CreatedAtMillis:      1000,
+		UpdatedAtMillis:      2000,
+		UpdatedBy:            "user_admin",
+	}
+}
+
+func backupPolicyFieldErrorContains(fields []FieldError, field string) bool {
+	for _, item := range fields {
+		if item.Field == field {
+			return true
+		}
+	}
+	return false
 }

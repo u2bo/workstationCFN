@@ -58,6 +58,8 @@ ON CONFLICT(id) DO UPDATE SET
   retention_days = excluded.retention_days,
   backup_dir = excluded.backup_dir,
   capacity_warning_bytes = excluded.capacity_warning_bytes,
+  last_run_at = excluded.last_run_at,
+  last_status = excluded.last_status,
   updated_at = excluded.updated_at,
   updated_by = excluded.updated_by;
 
