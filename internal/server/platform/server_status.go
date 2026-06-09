@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type ServerStatusResponse struct {
@@ -89,6 +90,19 @@ func (h Handlers) HandleServerConfig(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "platform_config",
+			Action:     "update_runtime_config",
+			ObjectType: "server_config",
+			ObjectName: "server_config",
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"config_keys": stringMapKeys(req.Values),
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, items)

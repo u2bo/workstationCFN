@@ -50,8 +50,29 @@ type AuditRecorder interface {
 	RecordAudit(ctx context.Context, actor AuditActor, event AuditEvent) error
 }
 
+type AuditActorContextKey struct{}
+
 type AuditRequestOptions struct {
 	TrustedProxyCIDRs []string
+}
+
+func ContextWithAuditActor(ctx context.Context, actor AuditActor) context.Context {
+	return context.WithValue(ctx, AuditActorContextKey{}, actor)
+}
+
+func AuditActorFromContext(ctx context.Context) (AuditActor, bool) {
+	if ctx == nil {
+		return AuditActor{}, false
+	}
+	actor, ok := ctx.Value(AuditActorContextKey{}).(AuditActor)
+	return actor, ok
+}
+
+func AuditActorFromContextOrRequest(ctx context.Context, r *http.Request, opts AuditRequestOptions) AuditActor {
+	if actor, ok := AuditActorFromContext(ctx); ok {
+		return actor
+	}
+	return AuditActorFromRequest(r, opts)
 }
 
 func AuditActorFromRequest(r *http.Request, opts AuditRequestOptions) AuditActor {

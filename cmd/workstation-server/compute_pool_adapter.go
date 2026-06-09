@@ -17,6 +17,7 @@ import (
 func (a *app) computePoolHandlers() servercompute.PoolHandlers {
 	membership := a.computePoolMembership()
 	return servercompute.PoolHandlers{
+		AuditRecorder: a.auditRecorder(),
 		ListPools: func(ctx context.Context) (map[string]any, error) {
 			item, err := a.listComputePools(ctx)
 			if err != nil {

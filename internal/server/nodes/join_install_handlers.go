@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 func (h Handlers) HandleJoinToken(w http.ResponseWriter, r *http.Request, actorID string) {
@@ -41,6 +42,26 @@ func (h Handlers) HandleJoinToken(w http.ResponseWriter, r *http.Request, actorI
 	})
 	if err != nil {
 		httpapi.WriteError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, shared.AuditEvent{
+		Module:     "nodes",
+		Action:     "create_join_token",
+		ObjectType: "join_token",
+		ObjectName: req.Name,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"name":        req.Name,
+			"os_type":     result.OSType,
+			"node_type":   result.NodeType,
+			"k3s_managed": result.K3sManaged,
+			"expires_at":  result.ExpiresAt,
+		},
+		Metadata: map[string]any{
+			"actor_id": actorID,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
 		return
 	}
 	httpapi.WriteJSONStatus(w, http.StatusCreated, map[string]any{

@@ -8,11 +8,13 @@ import (
 	"net/http"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type SchedulerPolicyHandlers struct {
-	LoadPolicy func(context.Context) (SchedulerPolicy, error)
-	SavePolicy func(context.Context, SchedulerPolicy, string) error
+	LoadPolicy    func(context.Context) (SchedulerPolicy, error)
+	SavePolicy    func(context.Context, SchedulerPolicy, string) error
+	AuditRecorder shared.AuditRecorder
 }
 
 func (h SchedulerPolicyHandlers) HandlePolicy(w http.ResponseWriter, r *http.Request, viewAllowed, updateAllowed bool, actorID string) {
@@ -43,6 +45,28 @@ func (h SchedulerPolicyHandlers) HandlePolicy(w http.ResponseWriter, r *http.Req
 				return
 			}
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "scheduler_policy",
+			Action:     "update",
+			ObjectType: "scheduler_policy",
+			ObjectID:   "default",
+			ObjectName: "default",
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"max_active_tasks":                 req.MaxActiveTasks,
+				"max_active_tasks_per_node":        req.MaxActiveTasksPerNode,
+				"queued_timeout_seconds":           req.QueuedTimeoutSeconds,
+				"scheduling_timeout_seconds":       req.SchedulingTimeoutSeconds,
+				"running_timeout_seconds":          req.RunningTimeoutSeconds,
+				"orphan_reservation_grace_seconds": req.OrphanReservationGraceSeconds,
+				"manual_node_selection_enabled":    req.ManualNodeSelectionEnabled,
+				"manual_node_unavailable_policy":   req.ManualNodeUnavailablePolicy,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		h.writePolicy(w, r)

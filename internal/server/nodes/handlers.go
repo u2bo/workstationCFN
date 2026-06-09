@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type JoinTokenIssueRequest struct {
@@ -167,6 +168,7 @@ type Handlers struct {
 	ListCandidates              func(int, int, string) ([]DiscoveryCandidateResponse, int, error)
 	IssueCandidateJoinToken     func(context.Context, DiscoveryCandidateResponse, DiscoveryInviteRequest, string, string) (JoinTokenIssueResult, DiscoveryCandidateResponse, error)
 	ResolveK3sJoinConfig        func(context.Context, K3sJoinConfigRequest) (K3sJoinConfigResponse, error)
+	AuditRecorder               shared.AuditRecorder
 }
 
 func (h Handlers) HandleNodes(w http.ResponseWriter, r *http.Request) {

@@ -32,6 +32,7 @@ func (a *app) computeSchedulerConfig(ctx context.Context) (computeSchedulerConfi
 
 func (a *app) computeSchedulerPolicyHandlers() servercompute.SchedulerPolicyHandlers {
 	return servercompute.SchedulerPolicyHandlers{
+		AuditRecorder: a.auditRecorder(),
 		LoadPolicy: func(ctx context.Context) (servercompute.SchedulerPolicy, error) {
 			return a.loadComputeSchedulerPolicy(ctx)
 		},

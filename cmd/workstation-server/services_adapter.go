@@ -13,7 +13,8 @@ import (
 
 func (a *app) serviceHandlers() serverservices.Handlers {
 	return serverservices.Handlers{
-		DB: a.sqlDB,
+		DB:            a.sqlDB,
+		AuditRecorder: a.auditRecorder(),
 		BuildService: func(row serverservices.ServiceInstanceRecord) (any, error) {
 			return apiServiceFromResponse(a.serviceResponseFromStore(row)), nil
 		},

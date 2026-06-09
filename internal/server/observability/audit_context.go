@@ -9,18 +9,12 @@ import (
 
 type AuditContextOptions = shared.AuditRequestOptions
 
-type auditActorContextKey struct{}
-
 func ContextWithAuditActor(ctx context.Context, actor AuditActorContext) context.Context {
-	return context.WithValue(ctx, auditActorContextKey{}, actor)
+	return shared.ContextWithAuditActor(ctx, actor)
 }
 
 func AuditActorFromContext(ctx context.Context) (AuditActorContext, bool) {
-	if ctx == nil {
-		return AuditActorContext{}, false
-	}
-	actor, ok := ctx.Value(auditActorContextKey{}).(AuditActorContext)
-	return actor, ok
+	return shared.AuditActorFromContext(ctx)
 }
 
 func AuditContextFromRequest(r *http.Request, opts AuditContextOptions) AuditActorContext {

@@ -11,6 +11,7 @@ import (
 
 func (a *app) computeQueueHandlers() servercompute.QueueHandlers {
 	return servercompute.QueueHandlers{
+		AuditRecorder: a.auditRecorder(),
 		ListQueues: func(ctx context.Context) (map[string]any, error) {
 			return a.listComputeQueues(ctx)
 		},

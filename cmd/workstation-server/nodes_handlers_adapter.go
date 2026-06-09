@@ -17,8 +17,9 @@ func (a *app) nodeHandlers() servernodes.Handlers {
 		SetSchedulingState: a.discoveryManager().SetSchedulingState,
 	}
 	return servernodes.Handlers{
-		DB:        a.sqlDB,
-		NowMillis: contextNow,
+		DB:            a.sqlDB,
+		NowMillis:     contextNow,
+		AuditRecorder: a.auditRecorder(),
 		BuildNode: func(row servernodes.NodeRecord) (any, error) {
 			return a.enrichNode(row, false, k3s)
 		},

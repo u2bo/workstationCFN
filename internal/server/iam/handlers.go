@@ -55,6 +55,7 @@ func (h Handlers) WithAuth(next func(http.ResponseWriter, *http.Request, AuthUse
 			httpapi.WriteError(w, err)
 			return
 		}
+		r = r.WithContext(shared.ContextWithAuditActor(r.Context(), auditActorFromRequestUser(r, user)))
 		next(w, r, user)
 	}
 }

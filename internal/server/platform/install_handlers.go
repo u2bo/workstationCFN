@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type AdminBootstrapper interface {
@@ -28,12 +29,13 @@ type InitialAdminResult struct {
 }
 
 type InstallHandlers struct {
-	SQLDB     *sql.DB
-	Env       RuntimeEnvironment
-	Preflight func(context.Context, RuntimeEnvironment) PreflightReport
-	Admin     AdminBootstrapper
-	NowMillis func(context.Context) int64
-	NewID     func(prefix string) (string, error)
+	SQLDB         *sql.DB
+	Env           RuntimeEnvironment
+	Preflight     func(context.Context, RuntimeEnvironment) PreflightReport
+	Admin         AdminBootstrapper
+	NowMillis     func(context.Context) int64
+	NewID         func(prefix string) (string, error)
+	AuditRecorder shared.AuditRecorder
 }
 
 type installStateResponse struct {
@@ -151,6 +153,27 @@ func (h InstallHandlers) HandleComplete(w http.ResponseWriter, r *http.Request) 
 		httpapi.WriteError(w, err)
 		return
 	}
+	actor := platformAuditActor(r)
+	actor.UserID = admin.UserID
+	actor.Username = admin.Username
+	if auditErr := h.recordAudit(r, actor, shared.AuditEvent{
+		Module:     "platform_config",
+		Action:     "complete_install",
+		ObjectType: "platform_installation",
+		ObjectID:   installation.ID,
+		ObjectName: "initial_setup",
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"config_keys": stringMapKeys(req.Config),
+			"admin_user":  admin.Username,
+		},
+		Metadata: map[string]any{
+			"preflight_status": report.Status,
+		},
+	}); auditErr != nil {
+		httpapi.WriteError(w, auditErr)
+		return
+	}
 	httpapi.WriteJSONStatus(w, http.StatusCreated, map[string]any{"ok": true, "initialized": true, "admin": admin})
 }
 
@@ -246,4 +269,12 @@ func writeInstallMethodNotAllowed(w http.ResponseWriter) {
 
 func writeAlreadyInitialized(w http.ResponseWriter) {
 	httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusConflict, Code: "ALREADY_INITIALIZED", Message: "platform already initialized"})
+}
+
+func stringMapKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	return keys
 }

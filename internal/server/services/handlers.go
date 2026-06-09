@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type Handlers struct {
@@ -19,6 +20,7 @@ type Handlers struct {
 	ServiceLogs    func(string, int) (any, error)
 	ServiceEvents  func(string, int) (any, error)
 	ServiceAction  func(string, string, string) (any, error)
+	AuditRecorder  shared.AuditRecorder
 }
 
 func (h Handlers) HandleServices(w http.ResponseWriter, r *http.Request, actorID string) {
@@ -59,6 +61,26 @@ func (h Handlers) HandleServices(w http.ResponseWriter, r *http.Request, actorID
 		result, err := h.CreateService(r.Context(), req, actorID)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		serviceName := firstNonEmptyString(serviceResultName(result), deployRequestServiceName(req))
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "services",
+			Action:     "deploy",
+			ObjectType: "service",
+			ObjectID:   serviceResultID(result),
+			ObjectName: serviceName,
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"template_id":     req.TemplateID,
+				"node_id":         req.NodeID,
+				"pool_id":         req.PoolID,
+				"scheduling_mode": req.SchedulingMode,
+				"name":            serviceName,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, result)
@@ -141,6 +163,18 @@ func (h Handlers) HandleServiceRoute(w http.ResponseWriter, r *http.Request, act
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "services",
+			Action:     parts[1],
+			ObjectType: "service",
+			ObjectID:   serviceID,
+			ObjectName: serviceResultName(result),
+			Result:     shared.AuditResultSuccess,
+			Metadata:   map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, result)
 		return
 	}
@@ -153,6 +187,18 @@ func (h Handlers) HandleServiceRoute(w http.ResponseWriter, r *http.Request, act
 		result, err := h.ServiceAction(serviceID, "delete", actorID)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "services",
+			Action:     "delete",
+			ObjectType: "service",
+			ObjectID:   serviceID,
+			ObjectName: serviceResultName(result),
+			Result:     shared.AuditResultSuccess,
+			Metadata:   map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, result)
@@ -174,4 +220,13 @@ func (h Handlers) HandleServiceRoute(w http.ResponseWriter, r *http.Request, act
 	}
 
 	httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusNotFound, Code: "NOT_FOUND", Message: "service route not found"})
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }

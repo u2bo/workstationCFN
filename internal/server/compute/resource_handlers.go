@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type QueueHandlers struct {
@@ -15,6 +16,7 @@ type QueueHandlers struct {
 	UpdateQueue    func(context.Context, string, QueueRequest) (map[string]any, error)
 	SetQueueStatus func(context.Context, string, string) (map[string]any, error)
 	DeleteQueue    func(context.Context, string) error
+	AuditRecorder  shared.AuditRecorder
 }
 
 type ReservationHandlers struct {
@@ -32,14 +34,16 @@ type PoolHandlers struct {
 	ReplacePoolNodes func(context.Context, string, []string) (map[string]any, error)
 	AddNode          func(context.Context, string, string) (map[string]any, error)
 	RemoveNode       func(context.Context, string, string) (map[string]any, error)
+	AuditRecorder    shared.AuditRecorder
 }
 
 type QuotaHandlers struct {
-	ListQuotas  func(context.Context) (map[string]any, error)
-	CreateQuota func(context.Context, string, QuotaRequest) (map[string]any, error)
-	GetQuota    func(context.Context, string) (map[string]any, error)
-	UpdateQuota func(context.Context, string, QuotaRequest) (map[string]any, error)
-	DeleteQuota func(context.Context, string) error
+	ListQuotas    func(context.Context) (map[string]any, error)
+	CreateQuota   func(context.Context, string, QuotaRequest) (map[string]any, error)
+	GetQuota      func(context.Context, string) (map[string]any, error)
+	UpdateQuota   func(context.Context, string, QuotaRequest) (map[string]any, error)
+	DeleteQuota   func(context.Context, string) error
+	AuditRecorder shared.AuditRecorder
 }
 
 func (h QueueHandlers) HandleQueues(w http.ResponseWriter, r *http.Request, viewAllowed, createAllowed bool) {
@@ -77,6 +81,24 @@ func (h QueueHandlers) HandleQueues(w http.ResponseWriter, r *http.Request, view
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_queues",
+			Action:     "create",
+			ObjectType: "compute_queue",
+			ObjectID:   auditMapID(item, ""),
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":             req.Name,
+				"status":           req.Status,
+				"priority":         req.Priority,
+				"max_active_tasks": req.MaxActiveTasks,
+				"compute_pool_id":  req.ComputePoolID,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, item)
 	default:
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusMethodNotAllowed, Code: "METHOD_NOT_ALLOWED", Message: "method not allowed"})
@@ -105,6 +127,20 @@ func (h QueueHandlers) HandleQueueRoute(w http.ResponseWriter, r *http.Request, 
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_queues",
+			Action:     "pause",
+			ObjectType: "compute_queue",
+			ObjectID:   queueID,
+			ObjectName: auditMapName(item),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"status": "paused",
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, item)
 		return
 	}
@@ -120,6 +156,20 @@ func (h QueueHandlers) HandleQueueRoute(w http.ResponseWriter, r *http.Request, 
 		item, err := h.SetQueueStatus(r.Context(), queueID, "active")
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_queues",
+			Action:     "resume",
+			ObjectType: "compute_queue",
+			ObjectID:   queueID,
+			ObjectName: auditMapName(item),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"status": "active",
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, item)
@@ -163,6 +213,24 @@ func (h QueueHandlers) HandleQueueRoute(w http.ResponseWriter, r *http.Request, 
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_queues",
+			Action:     "update",
+			ObjectType: "compute_queue",
+			ObjectID:   queueID,
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":             req.Name,
+				"status":           req.Status,
+				"priority":         req.Priority,
+				"max_active_tasks": req.MaxActiveTasks,
+				"compute_pool_id":  req.ComputePoolID,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, item)
 	case http.MethodDelete:
 		if !deleteAllowed {
@@ -175,6 +243,16 @@ func (h QueueHandlers) HandleQueueRoute(w http.ResponseWriter, r *http.Request, 
 		}
 		if err := h.DeleteQueue(r.Context(), queueID); err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_queues",
+			Action:     "delete",
+			ObjectType: "compute_queue",
+			ObjectID:   queueID,
+			Result:     shared.AuditResultSuccess,
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -258,6 +336,27 @@ func (h PoolHandlers) HandlePools(w http.ResponseWriter, r *http.Request, viewAl
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_pools",
+			Action:     "create",
+			ObjectType: "compute_pool",
+			ObjectID:   auditMapID(item, ""),
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":                req.Name,
+				"pool_type":           req.PoolType,
+				"status":              req.Status,
+				"max_active_tasks":    req.MaxActiveTasks,
+				"schedulable":         req.Schedulable,
+				"maintenance_enabled": req.MaintenanceEnabled,
+				"default_queue_id":    req.DefaultQueueID,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, item)
 	default:
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusMethodNotAllowed, Code: "METHOD_NOT_ALLOWED", Message: "method not allowed"})
@@ -314,6 +413,26 @@ func (h PoolHandlers) HandlePoolRoute(w http.ResponseWriter, r *http.Request, vi
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_pools",
+			Action:     "update",
+			ObjectType: "compute_pool",
+			ObjectID:   poolID,
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":                req.Name,
+				"pool_type":           req.PoolType,
+				"status":              req.Status,
+				"max_active_tasks":    req.MaxActiveTasks,
+				"schedulable":         req.Schedulable,
+				"maintenance_enabled": req.MaintenanceEnabled,
+				"default_queue_id":    req.DefaultQueueID,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, item)
 	case http.MethodDelete:
 		if !deleteAllowed {
@@ -326,6 +445,16 @@ func (h PoolHandlers) HandlePoolRoute(w http.ResponseWriter, r *http.Request, vi
 		}
 		if err := h.DeletePool(r.Context(), poolID); err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_pools",
+			Action:     "delete",
+			ObjectType: "compute_pool",
+			ObjectID:   poolID,
+			Result:     shared.AuditResultSuccess,
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -372,6 +501,20 @@ func (h PoolHandlers) handlePoolNodes(w http.ResponseWriter, r *http.Request, po
 				httpapi.WriteError(w, err)
 				return
 			}
+			if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+				Module:     "compute_pools",
+				Action:     "update_nodes",
+				ObjectType: "compute_pool",
+				ObjectID:   poolID,
+				ObjectName: auditMapName(item),
+				Result:     shared.AuditResultSuccess,
+				ChangeSummary: map[string]any{
+					"node_ids": req.NodeIDs,
+				},
+			}); auditErr != nil {
+				httpapi.WriteError(w, auditErr)
+				return
+			}
 			httpapi.WriteJSON(w, http.StatusOK, item)
 		default:
 			httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusMethodNotAllowed, Code: "METHOD_NOT_ALLOWED", Message: "method not allowed"})
@@ -395,6 +538,20 @@ func (h PoolHandlers) handlePoolNodes(w http.ResponseWriter, r *http.Request, po
 				httpapi.WriteError(w, err)
 				return
 			}
+			if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+				Module:     "compute_pools",
+				Action:     "add_node",
+				ObjectType: "compute_pool",
+				ObjectID:   poolID,
+				ObjectName: auditMapName(item),
+				Result:     shared.AuditResultSuccess,
+				ChangeSummary: map[string]any{
+					"node_id": nodeID,
+				},
+			}); auditErr != nil {
+				httpapi.WriteError(w, auditErr)
+				return
+			}
 			httpapi.WriteJSON(w, http.StatusOK, item)
 		case http.MethodDelete:
 			if !nodesUpdateAllowed {
@@ -408,6 +565,20 @@ func (h PoolHandlers) handlePoolNodes(w http.ResponseWriter, r *http.Request, po
 			item, err := h.RemoveNode(r.Context(), poolID, nodeID)
 			if err != nil {
 				httpapi.WriteError(w, err)
+				return
+			}
+			if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+				Module:     "compute_pools",
+				Action:     "remove_node",
+				ObjectType: "compute_pool",
+				ObjectID:   poolID,
+				ObjectName: auditMapName(item),
+				Result:     shared.AuditResultSuccess,
+				ChangeSummary: map[string]any{
+					"node_id": nodeID,
+				},
+			}); auditErr != nil {
+				httpapi.WriteError(w, auditErr)
 				return
 			}
 			httpapi.WriteJSON(w, http.StatusOK, item)
@@ -452,6 +623,27 @@ func (h QuotaHandlers) HandleQuotas(w http.ResponseWriter, r *http.Request, view
 		item, err := h.CreateQuota(r.Context(), actorID, req)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_quotas",
+			Action:     "create",
+			ObjectType: "compute_quota",
+			ObjectID:   auditMapID(item, ""),
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":         req.Name,
+				"subject_type": req.SubjectType,
+				"subject_id":   req.SubjectID,
+				"scope_type":   req.ScopeType,
+				"queue_id":     req.QueueID,
+				"pool_id":      req.PoolID,
+				"status":       req.Status,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, item)
@@ -502,6 +694,26 @@ func (h QuotaHandlers) HandleQuotaRoute(w http.ResponseWriter, r *http.Request, 
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_quotas",
+			Action:     "update",
+			ObjectType: "compute_quota",
+			ObjectID:   quotaID,
+			ObjectName: auditFirstNonEmpty(auditMapName(item), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":         req.Name,
+				"subject_type": req.SubjectType,
+				"subject_id":   req.SubjectID,
+				"scope_type":   req.ScopeType,
+				"queue_id":     req.QueueID,
+				"pool_id":      req.PoolID,
+				"status":       req.Status,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, item)
 	case http.MethodDelete:
 		if !deleteAllowed {
@@ -514,6 +726,16 @@ func (h QuotaHandlers) HandleQuotaRoute(w http.ResponseWriter, r *http.Request, 
 		}
 		if err := h.DeleteQuota(r.Context(), quotaID); err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_quotas",
+			Action:     "delete",
+			ObjectType: "compute_quota",
+			ObjectID:   quotaID,
+			Result:     shared.AuditResultSuccess,
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

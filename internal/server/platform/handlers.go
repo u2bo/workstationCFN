@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type Handlers struct {
@@ -20,6 +21,7 @@ type Handlers struct {
 	K3sStatus       func(context.Context, RuntimeEnvironment) map[string]any
 	NowMillis       func(context.Context) int64
 	NewID           func(prefix string) (string, error)
+	AuditRecorder   shared.AuditRecorder
 }
 
 func (h Handlers) HandleDeployOptions(w http.ResponseWriter, r *http.Request) {

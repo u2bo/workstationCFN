@@ -16,6 +16,7 @@ type computeQuotaUsage = servercompute.QuotaUsage
 
 func (a *app) computeQuotaHandlers() servercompute.QuotaHandlers {
 	return servercompute.QuotaHandlers{
+		AuditRecorder: a.auditRecorder(),
 		ListQuotas: func(ctx context.Context) (map[string]any, error) {
 			item, err := a.listComputeQuotas(ctx)
 			if err != nil {

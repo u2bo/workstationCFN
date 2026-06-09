@@ -29,8 +29,9 @@ func (a *app) platformHandlers() serverplatform.Handlers {
 		K3sStatus: func(ctx context.Context, env serverplatform.RuntimeEnvironment) map[string]any {
 			return a.platformK3sStatus(ctx, env)
 		},
-		NowMillis: contextNow,
-		NewID:     randomID,
+		NowMillis:     contextNow,
+		NewID:         randomID,
+		AuditRecorder: a.auditRecorder(),
 		IssueJoinToken: func(ctx context.Context, req serverplatform.JoinTokenIssueRequest) (serverplatform.JoinTokenIssueResult, error) {
 			expiresInMinutes := req.ExpiresInMinutes
 			if expiresInMinutes == 0 {
@@ -71,9 +72,10 @@ func (a *app) installHandlers() serverplatform.InstallHandlers {
 		Preflight: func(ctx context.Context, env serverplatform.RuntimeEnvironment) serverplatform.PreflightReport {
 			return serverplatform.RunDockerPreflight(ctx, env, serverplatform.PreflightDeps{})
 		},
-		Admin:     platformAdminBootstrapper{handlers: a.authHandlers()},
-		NowMillis: contextNow,
-		NewID:     randomID,
+		Admin:         platformAdminBootstrapper{handlers: a.authHandlers()},
+		NowMillis:     contextNow,
+		NewID:         randomID,
+		AuditRecorder: a.auditRecorder(),
 	}
 }
 

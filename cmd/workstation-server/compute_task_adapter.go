@@ -8,7 +8,8 @@ import (
 
 func (a *app) computeTaskHandlers() servercompute.TaskHandlers {
 	return servercompute.TaskHandlers{
-		DB: a.sqlDB,
+		DB:            a.sqlDB,
+		AuditRecorder: a.auditRecorder(),
 		ListTemplates: func() ([]map[string]any, error) {
 			rows, err := servercompute.ListComputeTaskTemplates(a.sqlDB)
 			if err != nil {

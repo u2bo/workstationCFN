@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 type TaskHandlers struct {
@@ -23,6 +24,7 @@ type TaskHandlers struct {
 	CancelTask         func(context.Context, string) (map[string]any, error)
 	UpdateTaskPriority func(context.Context, string, TaskPriorityRequest) (map[string]any, error)
 	RetryTask          func(context.Context, string, TaskRetryRequest) (map[string]any, error)
+	AuditRecorder      shared.AuditRecorder
 }
 
 func (h TaskHandlers) HandleTemplates(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +110,27 @@ func (h TaskHandlers) HandleTasks(w http.ResponseWriter, r *http.Request, actorI
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_tasks",
+			Action:     "create",
+			ObjectType: "compute_task",
+			ObjectID:   auditMapID(task, ""),
+			ObjectName: auditFirstNonEmpty(auditMapName(task), req.Name),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"name":            req.Name,
+				"template_id":     req.TemplateID,
+				"queue_id":        req.QueueID,
+				"node_id":         req.NodeID,
+				"pool_id":         req.PoolID,
+				"scheduling_mode": req.SchedulingMode,
+				"priority":        req.Priority,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSONStatus(w, http.StatusCreated, task)
 	default:
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusMethodNotAllowed, Code: "METHOD_NOT_ALLOWED", Message: "method not allowed"})
@@ -146,6 +169,17 @@ func (h TaskHandlers) HandleTaskRoute(w http.ResponseWriter, r *http.Request, qu
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_tasks",
+			Action:     "cancel",
+			ObjectType: "compute_task",
+			ObjectID:   taskID,
+			ObjectName: auditMapName(task),
+			Result:     shared.AuditResultSuccess,
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, task)
 		return
 	}
@@ -167,6 +201,20 @@ func (h TaskHandlers) HandleTaskRoute(w http.ResponseWriter, r *http.Request, qu
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_tasks",
+			Action:     "update_priority",
+			ObjectType: "compute_task",
+			ObjectID:   taskID,
+			ObjectName: auditMapName(task),
+			Result:     shared.AuditResultSuccess,
+			Metadata: map[string]any{
+				"priority": req.Priority,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, task)
 		return
 	}
@@ -184,6 +232,20 @@ func (h TaskHandlers) HandleTaskRoute(w http.ResponseWriter, r *http.Request, qu
 			httpapi.WriteError(w, err)
 			return
 		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_tasks",
+			Action:     "retry",
+			ObjectType: "compute_task",
+			ObjectID:   auditMapID(task, ""),
+			ObjectName: auditMapName(task),
+			Result:     shared.AuditResultSuccess,
+			Metadata: map[string]any{
+				"source_task_id": taskID,
+			},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, task)
 		return
 	}
@@ -194,6 +256,16 @@ func (h TaskHandlers) HandleTaskRoute(w http.ResponseWriter, r *http.Request, qu
 		}
 		if err := h.DeleteTask(r.Context(), taskID); err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := recordComputeAudit(r, h.AuditRecorder, shared.AuditEvent{
+			Module:     "compute_tasks",
+			Action:     "delete",
+			ObjectType: "compute_task",
+			ObjectID:   taskID,
+			Result:     shared.AuditResultSuccess,
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

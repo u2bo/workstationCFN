@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
 )
 
 func (h Handlers) HandleNodeRoute(w http.ResponseWriter, r *http.Request, actorID string) {
@@ -21,6 +22,17 @@ func (h Handlers) HandleNodeRoute(w http.ResponseWriter, r *http.Request, actorI
 		}
 		if err := h.DeleteNode(rest); err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "nodes",
+			Action:     "delete",
+			ObjectType: "node",
+			ObjectID:   strings.Trim(rest, "/"),
+			Result:     shared.AuditResultSuccess,
+			Metadata:   map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -42,6 +54,22 @@ func (h Handlers) HandleNodeRoute(w http.ResponseWriter, r *http.Request, actorI
 			httpapi.WriteError(w, err)
 			return
 		}
+		nodeID := strings.TrimSuffix(rest, "/labels")
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "nodes",
+			Action:     "update",
+			ObjectType: "node",
+			ObjectID:   nodeID,
+			ObjectName: auditObjectName(node),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"labels": req.Labels,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, node)
 		return
 	}
@@ -61,6 +89,23 @@ func (h Handlers) HandleNodeRoute(w http.ResponseWriter, r *http.Request, actorI
 			httpapi.WriteError(w, err)
 			return
 		}
+		nodeID := strings.TrimSuffix(rest, "/isolate")
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "nodes",
+			Action:     "isolate",
+			ObjectType: "node",
+			ObjectID:   nodeID,
+			ObjectName: auditObjectName(node),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"scheduling_state": "isolated",
+				"reason":           req.Reason,
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, node)
 		return
 	}
@@ -76,6 +121,22 @@ func (h Handlers) HandleNodeRoute(w http.ResponseWriter, r *http.Request, actorI
 		node, err := h.SetNodeSchedulingState(strings.TrimSuffix(rest, "/restore"), false, "", actorID)
 		if err != nil {
 			httpapi.WriteError(w, err)
+			return
+		}
+		nodeID := strings.TrimSuffix(rest, "/restore")
+		if auditErr := h.recordAudit(r, shared.AuditEvent{
+			Module:     "nodes",
+			Action:     "restore",
+			ObjectType: "node",
+			ObjectID:   nodeID,
+			ObjectName: auditObjectName(node),
+			Result:     shared.AuditResultSuccess,
+			ChangeSummary: map[string]any{
+				"scheduling_state": "active",
+			},
+			Metadata: map[string]any{"actor_id": actorID},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, node)
