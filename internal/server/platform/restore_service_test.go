@@ -1,0 +1,338 @@
+package platform
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestRestorePrecheckerValidateRejectsChecksumMismatch(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_checksum_mismatch",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	mutateZipEntry(t, archive, backupDatabasePackagePath, []byte("tampered database"))
+
+	report, err := restorePrecheckerForTest(20).Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected checksum validation error")
+	}
+	if report.Valid || report.Status != BackupPackageValidationStatusInvalid {
+		t.Fatalf("expected invalid report, got %+v", report)
+	}
+	if !strings.Contains(strings.ToLower(report.FailureReason), "checksum") {
+		t.Fatalf("expected checksum failure reason, got %q", report.FailureReason)
+	}
+}
+
+func TestRestorePrecheckerValidateRejectsNewerSchemaVersion(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_new_schema",
+		SchemaVersion:       21,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+
+	report, err := restorePrecheckerForTest(20).Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected newer schema version error")
+	}
+	if report.Valid {
+		t.Fatalf("expected schema-incompatible report to be invalid: %+v", report)
+	}
+	if !restoreReportHasFailedCheck(report, "schema_version") {
+		t.Fatalf("expected schema_version failed check, got %+v", report.Checks)
+	}
+	if !strings.Contains(report.FailureReason, "schema") || !strings.Contains(report.FailureReason, "21") {
+		t.Fatalf("expected visible schema failure reason, got %q", report.FailureReason)
+	}
+}
+
+func TestRestorePrecheckerValidateWarnsOnPublicBaseURLMismatch(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_url_mismatch",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://old-control.example",
+		BackupScope:         []string{"database"},
+	})
+
+	report, err := restorePrecheckerForTest(20).Validate(ctx, archive)
+
+	if err != nil {
+		t.Fatalf("expected URL mismatch to warn without blocking: %v", err)
+	}
+	if !report.Valid {
+		t.Fatalf("expected valid report with warning, got %+v", report)
+	}
+	if !restoreReportHasWarning(report, "public base URL") {
+		t.Fatalf("expected public base URL warning, got %+v", report.Warnings)
+	}
+}
+
+func TestRestoreServiceDryRunCreatesRestoreJobAndReportWithoutChangingCurrentDB(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	seedCurrentState(t, sqlDB, "current")
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_dry_run",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database", "platform_config"},
+	})
+	service := restoreServiceForTest(t, store, "restore_dry_run", 20)
+
+	job, err := service.DryRun(ctx, archive, "user_admin")
+
+	if err != nil {
+		t.Fatalf("dry run restore package: %v", err)
+	}
+	if job.ID != "restore_dry_run_1" || job.JobType != RestoreJobDryRun || job.Status != RestoreJobSucceeded {
+		t.Fatalf("unexpected dry-run job: %+v", job)
+	}
+	if !job.PrecheckReport.Valid || job.PrecheckReport.Manifest == nil || job.PrecheckReport.Manifest.BackupID != "backup_dry_run" {
+		t.Fatalf("expected persisted valid precheck report, got %+v", job.PrecheckReport)
+	}
+	if job.ImpactSummary.BackupID != "backup_dry_run" || !stringSliceContains(job.ImpactSummary.WillRestore, "database") {
+		t.Fatalf("expected impact summary for backup scope, got %+v", job.ImpactSummary)
+	}
+	if got := readCurrentState(t, sqlDB); got != "current" {
+		t.Fatalf("dry-run must not change current DB, got state %q", got)
+	}
+	stored, err := store.GetRestoreJob(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("get stored restore job: %v", err)
+	}
+	if stored.Status != RestoreJobSucceeded || !stored.PrecheckReport.Valid || stored.ImpactSummary.BackupID != "backup_dry_run" {
+		t.Fatalf("expected stored dry-run report and impact, got %+v", stored)
+	}
+}
+
+func TestRestoreServiceDryRunDoesNotCreateBackupJobs(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_no_backup_jobs",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	service := restoreServiceForTest(t, store, "restore_no_backup_jobs", 20)
+
+	if _, err := service.DryRun(ctx, archive, "user_admin"); err != nil {
+		t.Fatalf("dry run restore package: %v", err)
+	}
+
+	backups, err := store.ListBackupJobs(ctx, 1, 20)
+	if err != nil {
+		t.Fatalf("list backup jobs: %v", err)
+	}
+	if backups.Total != 0 || len(backups.Items) != 0 {
+		t.Fatalf("dry-run must not create backup jobs, got %+v", backups)
+	}
+}
+
+func TestRestoreServiceValidateFailureMarksRestoreJobFailed(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_failed_validate",
+		SchemaVersion:       21,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	service := restoreServiceForTest(t, store, "restore_failed_validate", 20)
+
+	job, err := service.Validate(ctx, archive, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected validate to fail")
+	}
+	if job.ID != "restore_failed_validate_1" || job.Status != RestoreJobFailed {
+		t.Fatalf("expected failed restore job, got %+v", job)
+	}
+	if strings.TrimSpace(job.FailureReason) == "" || !strings.Contains(job.FailureReason, "schema") {
+		t.Fatalf("expected visible failure reason, got %+v", job)
+	}
+	stored, getErr := store.GetRestoreJob(ctx, job.ID)
+	if getErr != nil {
+		t.Fatalf("get failed restore job: %v", getErr)
+	}
+	if stored.Status != RestoreJobFailed || stored.FailureReason == "" || stored.PrecheckReport.FailureReason == "" {
+		t.Fatalf("expected stored failed restore job with report, got %+v", stored)
+	}
+}
+
+func TestRestoreServiceListAndDetailReturnValidationAndDryRunRecords(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	validateArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_validate_list",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	dryRunArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_dry_run_list",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database", "templates"},
+	})
+	service := restoreServiceForTest(t, store, "restore_list", 20)
+
+	validateJob, err := service.Validate(ctx, validateArchive, "user_admin")
+	if err != nil {
+		t.Fatalf("validate restore package: %v", err)
+	}
+	dryRunJob, err := service.DryRun(ctx, dryRunArchive, "user_admin")
+	if err != nil {
+		t.Fatalf("dry run restore package: %v", err)
+	}
+
+	list, err := service.List(ctx, 1, 20)
+	if err != nil {
+		t.Fatalf("list restore jobs: %v", err)
+	}
+	if list.Total != 2 || len(list.Items) != 2 {
+		t.Fatalf("expected two restore jobs, got %+v", list)
+	}
+	if list.Items[0].ID != dryRunJob.ID || list.Items[1].ID != validateJob.ID {
+		t.Fatalf("expected restore jobs ordered by created_at desc, got %+v", list.Items)
+	}
+	if !list.Items[0].PrecheckReport.Valid || list.Items[0].ImpactSummary.BackupID != "backup_dry_run_list" {
+		t.Fatalf("expected dry-run list item to include report and impact, got %+v", list.Items[0])
+	}
+	detail, err := service.Detail(ctx, validateJob.ID)
+	if err != nil {
+		t.Fatalf("get restore job detail: %v", err)
+	}
+	if detail.ID != validateJob.ID || detail.PrecheckReport.Manifest == nil || detail.PrecheckReport.Manifest.BackupID != "backup_validate_list" {
+		t.Fatalf("expected validation detail with precheck report, got %+v", detail)
+	}
+}
+
+func buildRestorePackage(t *testing.T, manifest BackupManifest) string {
+	t.Helper()
+	if manifest.BackupScope == nil {
+		manifest.BackupScope = []string{"database"}
+	}
+	return buildMinimalPackage(t, manifest)
+}
+
+func restorePrecheckerForTest(currentSchema int64) RestorePrechecker {
+	return RestorePrechecker{
+		Env: RuntimeEnvironment{
+			PublicBaseURL:  "https://workstation.test",
+			DataDir:        filepath.Clean(os.TempDir()),
+			KubeconfigPath: filepath.Join(os.TempDir(), "missing-kubeconfig.yaml"),
+		},
+		CurrentSchemaVersion: func(context.Context) (int64, error) {
+			return currentSchema, nil
+		},
+		Limits: BackupPackageLimits{},
+	}
+}
+
+func restoreServiceForTest(t *testing.T, store BackupStore, idPrefix string, currentSchema int64) RestoreService {
+	t.Helper()
+	env := RuntimeEnvironment{
+		PublicBaseURL:  "https://workstation.test",
+		DataDir:        t.TempDir(),
+		KubeconfigPath: filepath.Join(t.TempDir(), "missing-kubeconfig.yaml"),
+	}
+	return RestoreService{
+		Store:     store,
+		Env:       env,
+		UploadDir: filepath.Join(t.TempDir(), "restore-uploads"),
+		Prechecker: RestorePrechecker{
+			Env: env,
+			CurrentSchemaVersion: func(context.Context) (int64, error) {
+				return currentSchema, nil
+			},
+		},
+		NowMillis: fixedBackupClock(1000, 1100, 1200, 1300, 1400, 1500, 1600),
+		NewID:     sequentialRestoreID(idPrefix),
+	}
+}
+
+func sequentialRestoreID(idPrefix string) func(string) (string, error) {
+	var mu sync.Mutex
+	index := 0
+	return func(prefix string) (string, error) {
+		if prefix != "restore" && prefix != "upload" {
+			return "", errors.New("unexpected id prefix: " + prefix)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		index++
+		return idPrefix + "_" + strconv.Itoa(index), nil
+	}
+}
+
+func seedCurrentState(t *testing.T, db *sql.DB, value string) {
+	t.Helper()
+	if _, err := db.Exec(`CREATE TABLE current_state (value TEXT NOT NULL); INSERT INTO current_state (value) VALUES (?);`, value); err != nil {
+		t.Fatalf("seed current state: %v", err)
+	}
+}
+
+func readCurrentState(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var value string
+	if err := db.QueryRow(`SELECT value FROM current_state`).Scan(&value); err != nil {
+		t.Fatalf("read current state: %v", err)
+	}
+	return value
+}
+
+func restoreReportHasWarning(report RestorePrecheckReport, want string) bool {
+	want = strings.ToLower(want)
+	for _, warning := range report.Warnings {
+		if strings.Contains(strings.ToLower(warning), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func restoreReportHasFailedCheck(report RestorePrecheckReport, name string) bool {
+	for _, check := range report.Checks {
+		if check.Name == name && check.Status == BackupValidationCheckFailed {
+			return true
+		}
+	}
+	return false
+}
+
+func stringSliceContains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}

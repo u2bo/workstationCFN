@@ -135,6 +135,107 @@ func (s BackupStore) DeleteBackupJob(ctx context.Context, id string) error {
 	return nil
 }
 
+func (s BackupStore) CreateRestoreJob(ctx context.Context, job RestoreJob) error {
+	manifestJSON, err := marshalBackupManifest(job.Manifest)
+	if err != nil {
+		return err
+	}
+	precheckJSON, err := marshalRestorePrecheckReport(job.PrecheckReport)
+	if err != nil {
+		return err
+	}
+	impactJSON, err := marshalRestoreImpactSummary(job.ImpactSummary)
+	if err != nil {
+		return err
+	}
+	return s.q.CreateRestoreJob(ctx, db.CreateRestoreJobParams{
+		ID:                 job.ID,
+		JobType:            string(job.JobType),
+		Status:             string(job.Status),
+		BackupJobID:        job.BackupJobID,
+		UploadedFilePath:   job.UploadedFilePath,
+		ManifestJson:       manifestJSON,
+		PrecheckReportJson: precheckJSON,
+		ImpactSummaryJson:  impactJSON,
+		FailureReason:      job.FailureReason,
+		StartedAt:          sqlNullInt64Ptr(job.StartedAtMillis),
+		FinishedAt:         sqlNullInt64Ptr(job.FinishedAtMillis),
+		CreatedBy:          job.CreatedBy,
+		CreatedAt:          job.CreatedAtMillis,
+		UpdatedAt:          job.UpdatedAtMillis,
+	})
+}
+
+func (s BackupStore) MarkRestoreJob(ctx context.Context, job RestoreJob) error {
+	manifestJSON, err := marshalBackupManifest(job.Manifest)
+	if err != nil {
+		return err
+	}
+	precheckJSON, err := marshalRestorePrecheckReport(job.PrecheckReport)
+	if err != nil {
+		return err
+	}
+	impactJSON, err := marshalRestoreImpactSummary(job.ImpactSummary)
+	if err != nil {
+		return err
+	}
+	rows, err := s.q.UpdateRestoreJobStatus(ctx, db.UpdateRestoreJobStatusParams{
+		Status:             string(job.Status),
+		ManifestJson:       manifestJSON,
+		PrecheckReportJson: precheckJSON,
+		ImpactSummaryJson:  impactJSON,
+		FailureReason:      job.FailureReason,
+		StartedAt:          sqlNullInt64Ptr(job.StartedAtMillis),
+		FinishedAt:         sqlNullInt64Ptr(job.FinishedAtMillis),
+		UpdatedAt:          job.UpdatedAtMillis,
+		ID:                 job.ID,
+	})
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s BackupStore) ListRestoreJobs(ctx context.Context, page, pageSize int) (RestoreJobList, error) {
+	page, pageSize = normalizeBackupPage(page, pageSize)
+	total, err := s.q.CountRestoreJobs(ctx)
+	if err != nil {
+		return RestoreJobList{}, err
+	}
+	rows, err := s.q.ListRestoreJobs(ctx, db.ListRestoreJobsParams{
+		Limit:  int64(pageSize),
+		Offset: int64((page - 1) * pageSize),
+	})
+	if err != nil {
+		return RestoreJobList{}, err
+	}
+	items := make([]RestoreJob, 0, len(rows))
+	for _, row := range rows {
+		item, err := restoreJobFromDB(row)
+		if err != nil {
+			return RestoreJobList{}, err
+		}
+		items = append(items, item)
+	}
+	return RestoreJobList{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
+}
+
+func (s BackupStore) GetRestoreJob(ctx context.Context, id string) (RestoreJob, error) {
+	row, err := s.q.GetRestoreJob(ctx, id)
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	return restoreJobFromDB(row)
+}
+
 func (s BackupStore) GetOrDefaultPolicy(ctx context.Context, env RuntimeEnvironment, nowMillis int64) (BackupPolicy, error) {
 	_ = env
 	row, err := s.q.GetBackupPolicy(ctx, DefaultBackupPolicyID)
@@ -238,6 +339,37 @@ func backupJobFromDB(row db.BackupJob) (BackupJob, error) {
 	}, nil
 }
 
+func restoreJobFromDB(row db.RestoreJob) (RestoreJob, error) {
+	manifest, err := unmarshalBackupManifest(row.ID, row.ManifestJson)
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	precheck, err := unmarshalRestorePrecheckReport(row.ID, row.PrecheckReportJson)
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	impact, err := unmarshalRestoreImpactSummary(row.ID, row.ImpactSummaryJson)
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	return RestoreJob{
+		ID:               row.ID,
+		JobType:          RestoreJobType(row.JobType),
+		Status:           RestoreJobStatus(row.Status),
+		BackupJobID:      row.BackupJobID,
+		UploadedFilePath: row.UploadedFilePath,
+		Manifest:         manifest,
+		PrecheckReport:   precheck,
+		ImpactSummary:    impact,
+		FailureReason:    row.FailureReason,
+		StartedAtMillis:  int64PtrFromNull(row.StartedAt),
+		FinishedAtMillis: int64PtrFromNull(row.FinishedAt),
+		CreatedBy:        row.CreatedBy,
+		CreatedAtMillis:  row.CreatedAt,
+		UpdatedAtMillis:  row.UpdatedAt,
+	}, nil
+}
+
 func marshalBackupScope(scope []string) (string, error) {
 	if scope == nil {
 		scope = []string{}
@@ -305,6 +437,77 @@ func unmarshalBackupChecksums(id string, raw string) (BackupChecksums, error) {
 		checksums.Files = []ChecksumFile{}
 	}
 	return checksums, nil
+}
+
+func marshalRestorePrecheckReport(report RestorePrecheckReport) (string, error) {
+	if report.Errors == nil && report.Warnings == nil && report.Checks == nil && report.Manifest == nil && report.Status == "" {
+		return "{}", nil
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func unmarshalRestorePrecheckReport(id string, raw string) (RestorePrecheckReport, error) {
+	if strings.TrimSpace(raw) == "{}" {
+		return RestorePrecheckReport{Errors: []string{}, Warnings: []string{}, Checks: []BackupValidationCheck{}}, nil
+	}
+	var report RestorePrecheckReport
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		return RestorePrecheckReport{}, jsonDecodeError("precheck_report_json", id, err)
+	}
+	if report.Errors == nil {
+		report.Errors = []string{}
+	}
+	if report.Warnings == nil {
+		report.Warnings = []string{}
+	}
+	if report.Checks == nil {
+		report.Checks = []BackupValidationCheck{}
+	}
+	return report, nil
+}
+
+func marshalRestoreImpactSummary(summary RestoreImpactSummary) (string, error) {
+	if summary.BackupID == "" && summary.TargetControlPlane == "" && summary.WillRestore == nil && summary.WillOverwrite == nil && summary.Warnings == nil {
+		return "{}", nil
+	}
+	if summary.WillRestore == nil {
+		summary.WillRestore = []string{}
+	}
+	if summary.WillOverwrite == nil {
+		summary.WillOverwrite = []string{}
+	}
+	if summary.Warnings == nil {
+		summary.Warnings = []string{}
+	}
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func unmarshalRestoreImpactSummary(id string, raw string) (RestoreImpactSummary, error) {
+	if strings.TrimSpace(raw) == "{}" {
+		return RestoreImpactSummary{WillRestore: []string{}, WillOverwrite: []string{}, Warnings: []string{}}, nil
+	}
+	var summary RestoreImpactSummary
+	if err := json.Unmarshal([]byte(raw), &summary); err != nil {
+		return RestoreImpactSummary{}, jsonDecodeError("impact_summary_json", id, err)
+	}
+	if summary.WillRestore == nil {
+		summary.WillRestore = []string{}
+	}
+	if summary.WillOverwrite == nil {
+		summary.WillOverwrite = []string{}
+	}
+	if summary.Warnings == nil {
+		summary.Warnings = []string{}
+	}
+	return summary, nil
 }
 
 func normalizeBackupPage(page int, pageSize int) (int, int) {

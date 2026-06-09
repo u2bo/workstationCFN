@@ -21,6 +21,17 @@ func (q *Queries) CountBackupJobs(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countRestoreJobs = `-- name: CountRestoreJobs :one
+SELECT COUNT(*) FROM restore_jobs
+`
+
+func (q *Queries) CountRestoreJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRestoreJobs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createBackupJob = `-- name: CreateBackupJob :exec
 INSERT INTO backup_jobs (
   id, job_type, status, backup_file_name, backup_file_path, backup_size_bytes,
@@ -369,7 +380,7 @@ func (q *Queries) UpdateBackupPolicyRunStatus(ctx context.Context, arg UpdateBac
 	return result.RowsAffected()
 }
 
-const updateRestoreJobStatus = `-- name: UpdateRestoreJobStatus :exec
+const updateRestoreJobStatus = `-- name: UpdateRestoreJobStatus :execrows
 UPDATE restore_jobs
 SET status = ?, manifest_json = ?, precheck_report_json = ?, impact_summary_json = ?,
     failure_reason = ?, started_at = ?, finished_at = ?, updated_at = ?
@@ -388,8 +399,8 @@ type UpdateRestoreJobStatusParams struct {
 	ID                 string        `db:"id" json:"id"`
 }
 
-func (q *Queries) UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) error {
-	_, err := q.db.ExecContext(ctx, updateRestoreJobStatus,
+func (q *Queries) UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateRestoreJobStatus,
 		arg.Status,
 		arg.ManifestJson,
 		arg.PrecheckReportJson,
@@ -400,7 +411,10 @@ func (q *Queries) UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJ
 		arg.UpdatedAt,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertBackupPolicy = `-- name: UpsertBackupPolicy :exec

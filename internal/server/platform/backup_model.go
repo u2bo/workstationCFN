@@ -111,20 +111,37 @@ type BackupDownload struct {
 }
 
 type RestoreJob struct {
-	ID               string                        `json:"id"`
-	JobType          RestoreJobType                `json:"job_type"`
-	Status           RestoreJobStatus              `json:"status"`
-	BackupJobID      string                        `json:"backup_job_id"`
-	UploadedFilePath string                        `json:"uploaded_file_path"`
-	Manifest         *BackupManifest               `json:"manifest,omitempty"`
-	PrecheckReport   BackupPackageValidationReport `json:"precheck_report"`
-	ImpactSummary    RestoreImpactSummary          `json:"impact_summary"`
-	FailureReason    string                        `json:"failure_reason"`
-	StartedAtMillis  *int64                        `json:"started_at,omitempty"`
-	FinishedAtMillis *int64                        `json:"finished_at,omitempty"`
-	CreatedBy        string                        `json:"created_by"`
-	CreatedAtMillis  int64                         `json:"created_at"`
-	UpdatedAtMillis  int64                         `json:"updated_at"`
+	ID               string                `json:"id"`
+	JobType          RestoreJobType        `json:"job_type"`
+	Status           RestoreJobStatus      `json:"status"`
+	BackupJobID      string                `json:"backup_job_id"`
+	UploadedFilePath string                `json:"uploaded_file_path"`
+	Manifest         *BackupManifest       `json:"manifest,omitempty"`
+	PrecheckReport   RestorePrecheckReport `json:"precheck_report"`
+	ImpactSummary    RestoreImpactSummary  `json:"impact_summary"`
+	FailureReason    string                `json:"failure_reason"`
+	StartedAtMillis  *int64                `json:"started_at,omitempty"`
+	FinishedAtMillis *int64                `json:"finished_at,omitempty"`
+	CreatedBy        string                `json:"created_by"`
+	CreatedAtMillis  int64                 `json:"created_at"`
+	UpdatedAtMillis  int64                 `json:"updated_at"`
+}
+
+type RestoreJobList struct {
+	Items    []RestoreJob `json:"items"`
+	Total    int64        `json:"total"`
+	Page     int          `json:"page"`
+	PageSize int          `json:"page_size"`
+}
+
+type RestoreUpload struct {
+	FilePath  string `json:"file_path"`
+	FileName  string `json:"file_name"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+type RestorePackageRequest struct {
+	PackagePath string `json:"package_path"`
 }
 
 type ChecksumFile struct {
@@ -167,6 +184,8 @@ type BackupPackageValidationReport struct {
 	FailureReason     string                        `json:"failure_reason"`
 }
 
+type RestorePrecheckReport = BackupPackageValidationReport
+
 type RestoreImpactSummary struct {
 	BackupID           string   `json:"backup_id"`
 	TargetControlPlane string   `json:"target_control_plane"`
@@ -201,6 +220,14 @@ type RestoreImpactSummaryResponse struct {
 
 type RestoreJobResponse struct {
 	Job RestoreJob `json:"job"`
+}
+
+type RestoreJobListResponse struct {
+	Jobs RestoreJobList `json:"jobs"`
+}
+
+type RestoreUploadResponse struct {
+	Upload RestoreUpload `json:"upload"`
 }
 
 func defaultBackupPolicy(nowMillis int64) BackupPolicy {

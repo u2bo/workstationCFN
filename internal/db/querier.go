@@ -27,6 +27,7 @@ type Querier interface {
 	CountQueuedComputeTasksBefore(ctx context.Context, arg CountQueuedComputeTasksBeforeParams) (int64, error)
 	CountQueuedComputeTasksBeforeInQueue(ctx context.Context, arg CountQueuedComputeTasksBeforeInQueueParams) (int64, error)
 	CountQueuedComputeTasksByUserScope(ctx context.Context, arg CountQueuedComputeTasksByUserScopeParams) (int64, error)
+	CountRestoreJobs(ctx context.Context) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CountUsersByRoleIDAndStatus(ctx context.Context, arg CountUsersByRoleIDAndStatusParams) (int64, error)
 	CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) error
@@ -140,7 +141,7 @@ type Querier interface {
 	UpdateComputeTaskPriority(ctx context.Context, arg UpdateComputeTaskPriorityParams) error
 	UpdateComputeTaskState(ctx context.Context, arg UpdateComputeTaskStateParams) error
 	UpdateNodeLabels(ctx context.Context, arg UpdateNodeLabelsParams) error
-	UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) error
+	UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) (int64, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicyParams) error
 	UpsertComputePoolNode(ctx context.Context, arg UpsertComputePoolNodeParams) error

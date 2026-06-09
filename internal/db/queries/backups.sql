@@ -31,7 +31,7 @@ INSERT INTO restore_jobs (
   started_at, finished_at, created_by, created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: UpdateRestoreJobStatus :exec
+-- name: UpdateRestoreJobStatus :execrows
 UPDATE restore_jobs
 SET status = ?, manifest_json = ?, precheck_report_json = ?, impact_summary_json = ?,
     failure_reason = ?, started_at = ?, finished_at = ?, updated_at = ?
@@ -42,6 +42,9 @@ SELECT * FROM restore_jobs WHERE id = ?;
 
 -- name: ListRestoreJobs :many
 SELECT * FROM restore_jobs ORDER BY created_at DESC LIMIT ? OFFSET ?;
+
+-- name: CountRestoreJobs :one
+SELECT COUNT(*) FROM restore_jobs;
 
 -- name: UpsertBackupPolicy :exec
 INSERT INTO backup_policies (

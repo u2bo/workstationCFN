@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,8 +15,9 @@ import (
 )
 
 type BackupHandlers struct {
-	Service       BackupService
-	AuditRecorder shared.AuditRecorder
+	Service        BackupService
+	RestoreService RestoreService
+	AuditRecorder  shared.AuditRecorder
 }
 
 func (h BackupHandlers) HandleOverview(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +164,127 @@ func (h BackupHandlers) HandleBackupDelete(w http.ResponseWriter, r *http.Reques
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (h BackupHandlers) HandleRestoreUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	if maxBytes := h.RestoreService.Limits.MaxUploadBytes; maxBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1024*1024)
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		auditErr := h.recordAudit(r, restoreUploadAuditEvent(RestoreUpload{}, shared.AuditResultFailure, err.Error()))
+		if auditErr != nil {
+			writeBackupError(w, auditErr)
+			return
+		}
+		writeBackupError(w, RestoreValidationError{Message: "restore upload file is required", Cause: err})
+		return
+	}
+	defer file.Close()
+
+	upload, err := h.RestoreService.Upload(r.Context(), header.Filename, file)
+	if err != nil {
+		auditErr := h.recordAudit(r, restoreUploadAuditEvent(upload, shared.AuditResultFailure, err.Error()))
+		if auditErr != nil {
+			writeBackupError(w, auditErr)
+			return
+		}
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, restoreUploadAuditEvent(upload, shared.AuditResultSuccess, "")); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSONStatus(w, http.StatusCreated, RestoreUploadResponse{Upload: upload})
+}
+
+func (h BackupHandlers) HandleRestoreValidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	var req RestorePackageRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	actor := platformAuditActor(r)
+	job, err := h.RestoreService.Validate(r.Context(), req.PackagePath, firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+	if err != nil {
+		if auditErr := h.recordAudit(r, restoreJobAuditEvent("validate", job, shared.AuditResultFailure, err.Error())); auditErr != nil {
+			writeBackupError(w, auditErr)
+			return
+		}
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, restoreJobAuditEvent("validate", job, shared.AuditResultSuccess, "")); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, RestoreJobResponse{Job: job})
+}
+
+func (h BackupHandlers) HandleRestoreDryRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	var req RestorePackageRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	actor := platformAuditActor(r)
+	job, err := h.RestoreService.DryRun(r.Context(), req.PackagePath, firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+	if err != nil {
+		if auditErr := h.recordAudit(r, restoreJobAuditEvent("dry_run", job, shared.AuditResultFailure, err.Error())); auditErr != nil {
+			writeBackupError(w, auditErr)
+			return
+		}
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, restoreJobAuditEvent("dry_run", job, shared.AuditResultSuccess, "")); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, RestoreJobResponse{Job: job})
+}
+
+func (h BackupHandlers) HandleRestoreJobs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	page, pageSize := httpapi.PageParams(r, defaultBackupPageSize)
+	jobs, err := h.RestoreService.List(r.Context(), int(page), int(pageSize))
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, RestoreJobListResponse{Jobs: jobs})
+}
+
+func (h BackupHandlers) HandleRestoreJobDetail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	id, err := restoreJobIDFromRequestPath(r)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	job, err := h.RestoreService.Detail(r.Context(), id)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, RestoreJobResponse{Job: job})
+}
+
 func (h BackupHandlers) recordAudit(r *http.Request, event shared.AuditEvent) error {
 	if h.AuditRecorder == nil {
 		return nil
@@ -186,6 +309,55 @@ func backupAuditEvent(action string, job BackupJob) shared.AuditEvent {
 			"job_type":          job.JobType,
 		},
 	}
+}
+
+func restoreUploadAuditEvent(upload RestoreUpload, result string, failureReason string) shared.AuditEvent {
+	event := shared.AuditEvent{
+		Module:     "platform_config",
+		Action:     "upload",
+		ObjectType: "restore",
+		ObjectID:   upload.FileName,
+		ObjectName: upload.FileName,
+		Result:     result,
+		ChangeSummary: map[string]any{
+			"status": result,
+		},
+		Metadata: map[string]any{
+			"file_name":  upload.FileName,
+			"size_bytes": upload.SizeBytes,
+		},
+	}
+	if failureReason != "" {
+		event.ChangeSummary["failure_reason"] = failureReason
+	}
+	return event
+}
+
+func restoreJobAuditEvent(action string, job RestoreJob, result string, failureReason string) shared.AuditEvent {
+	event := shared.AuditEvent{
+		Module:     "platform_config",
+		Action:     action,
+		ObjectType: "restore",
+		ObjectID:   job.ID,
+		ObjectName: job.ID,
+		Result:     result,
+		ChangeSummary: map[string]any{
+			"status": job.Status,
+		},
+		Metadata: map[string]any{
+			"job_type":           job.JobType,
+			"uploaded_file_name": filepath.Base(job.UploadedFilePath),
+			"warning_count":      len(job.PrecheckReport.Warnings),
+		},
+	}
+	if job.PrecheckReport.Manifest != nil {
+		event.Metadata["backup_id"] = job.PrecheckReport.Manifest.BackupID
+		event.Metadata["schema_version"] = job.PrecheckReport.Manifest.SchemaVersion
+	}
+	if failureReason != "" {
+		event.ChangeSummary["failure_reason"] = failureReason
+	}
+	return event
 }
 
 func backupPolicyAuditEvent(policy BackupPolicy) shared.AuditEvent {
@@ -231,9 +403,29 @@ func backupIDFromRequestPath(r *http.Request, suffix string) (string, error) {
 	return id, nil
 }
 
+func restoreJobIDFromRequestPath(r *http.Request) (string, error) {
+	raw := strings.TrimPrefix(r.URL.Path, "/api/v1/platform/restore-jobs/")
+	if raw == r.URL.Path {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_RESTORE_JOB_ID", Message: "restore job id is required"}
+	}
+	id, err := url.PathUnescape(strings.Trim(raw, "/"))
+	if err != nil {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_RESTORE_JOB_ID", Message: "restore job id is invalid"}
+	}
+	if strings.TrimSpace(id) == "" || strings.Contains(id, "/") || strings.Contains(id, `\`) {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_RESTORE_JOB_ID", Message: "restore job id is required"}
+	}
+	return id, nil
+}
+
 func writeBackupError(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusNotFound, Code: "BACKUP_NOT_FOUND", Message: "backup not found"})
+		return
+	}
+	var restoreValidationErr RestoreValidationError
+	if errors.As(err, &restoreValidationErr) {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusBadRequest, Code: "RESTORE_PRECHECK_FAILED", Message: restoreValidationErr.Error()})
 		return
 	}
 	var validationErr BackupPolicyValidationError

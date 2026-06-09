@@ -1,13 +1,16 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -165,6 +168,135 @@ func TestBackupHandlersRecordCreateDownloadDeleteAudit(t *testing.T) {
 	}
 }
 
+func TestBackupHandlersRestoreUploadRejectsNonWSBAK(t *testing.T) {
+	handlers, _, recorder := newBackupHandlersForTest(t, "restore_handler_upload_reject")
+	body, contentType := multipartRestoreUpload(t, "backup.zip", []byte("not a backup"))
+	req := backupHandlerRequestWithBody(http.MethodPost, "/api/v1/platform/restore/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	handlers.HandleRestoreUpload(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected bad request for non-.wsbak upload, status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(recorder.events) != 1 {
+		t.Fatalf("expected upload failure audit event, got %+v", recorder.events)
+	}
+	event := recorder.events[0]
+	if event.Module != "platform_config" || event.ObjectType != "restore" || event.Action != "upload" || event.Result != shared.AuditResultFailure {
+		t.Fatalf("unexpected restore upload audit event: %+v", event)
+	}
+}
+
+func TestBackupHandlersRestoreValidateDryRunRecordAuditWithoutRawPackageContent(t *testing.T) {
+	handlers, _, recorder := newBackupHandlersForTest(t, "restore_handler_audit")
+	validArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_valid",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	newerSchemaArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_invalid_schema",
+		SchemaVersion:       21,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+
+	validateRec := httptest.NewRecorder()
+	handlers.HandleRestoreValidate(validateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": validArchive}))
+	if validateRec.Code != http.StatusOK {
+		t.Fatalf("validate status=%d body=%s", validateRec.Code, validateRec.Body.String())
+	}
+
+	dryRunRec := httptest.NewRecorder()
+	handlers.HandleRestoreDryRun(dryRunRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/dry-run", map[string]string{"package_path": validArchive}))
+	if dryRunRec.Code != http.StatusOK {
+		t.Fatalf("dry-run status=%d body=%s", dryRunRec.Code, dryRunRec.Body.String())
+	}
+
+	failedValidateRec := httptest.NewRecorder()
+	handlers.HandleRestoreValidate(failedValidateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": newerSchemaArchive}))
+	if failedValidateRec.Code != http.StatusBadRequest {
+		t.Fatalf("failed validate status=%d body=%s", failedValidateRec.Code, failedValidateRec.Body.String())
+	}
+
+	if len(recorder.events) != 3 {
+		t.Fatalf("expected validate/dry-run/failure audit events, got %+v", recorder.events)
+	}
+	want := []struct {
+		action string
+		result string
+	}{
+		{action: "validate", result: shared.AuditResultSuccess},
+		{action: "dry_run", result: shared.AuditResultSuccess},
+		{action: "validate", result: shared.AuditResultFailure},
+	}
+	for i, item := range want {
+		event := recorder.events[i]
+		if event.Module != "platform_config" || event.ObjectType != "restore" || event.Action != item.action || event.Result != item.result {
+			t.Fatalf("unexpected restore audit event %d: %+v", i, event)
+		}
+		for _, forbidden := range []string{"manifest", "manifest_json", "checksums", "checksum_json", "precheck_report", "backup_package"} {
+			if event.Metadata[forbidden] != nil {
+				t.Fatalf("restore audit metadata must not include raw package/report content: %+v", event.Metadata)
+			}
+		}
+	}
+}
+
+func TestBackupHandlersRestoreJobsReturnRecords(t *testing.T) {
+	handlers, _, _ := newBackupHandlersForTest(t, "restore_handler_jobs")
+	ctx := context.Background()
+	validateArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_jobs_validate",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	dryRunArchive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_jobs_dry_run",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database", "templates"},
+	})
+	validateJob, err := handlers.RestoreService.Validate(ctx, validateArchive, "user_admin")
+	if err != nil {
+		t.Fatalf("validate restore package: %v", err)
+	}
+	dryRunJob, err := handlers.RestoreService.DryRun(ctx, dryRunArchive, "user_admin")
+	if err != nil {
+		t.Fatalf("dry run restore package: %v", err)
+	}
+
+	listRec := httptest.NewRecorder()
+	handlers.HandleRestoreJobs(listRec, backupHandlerRequest(http.MethodGet, "/api/v1/platform/restore-jobs?page=1&page_size=20"))
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("restore jobs status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var listBody RestoreJobListResponse
+	decodeBackupHandlerData(t, listRec, &listBody)
+	if listBody.Jobs.Total != 2 || len(listBody.Jobs.Items) != 2 || listBody.Jobs.Items[0].ID != dryRunJob.ID {
+		t.Fatalf("unexpected restore job list: %+v", listBody.Jobs)
+	}
+
+	detailRec := httptest.NewRecorder()
+	handlers.HandleRestoreJobDetail(detailRec, backupHandlerRequest(http.MethodGet, "/api/v1/platform/restore-jobs/"+validateJob.ID))
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("restore job detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detailBody RestoreJobResponse
+	decodeBackupHandlerData(t, detailRec, &detailBody)
+	if detailBody.Job.ID != validateJob.ID || detailBody.Job.PrecheckReport.Manifest == nil || detailBody.Job.PrecheckReport.Manifest.BackupID != "backup_handler_jobs_validate" {
+		t.Fatalf("unexpected restore job detail: %+v", detailBody.Job)
+	}
+}
+
 func newBackupHandlersForTest(t *testing.T, id string) (BackupHandlers, BackupStore, *platformAuditCapture) {
 	t.Helper()
 	ctx := context.Background()
@@ -172,18 +304,33 @@ func newBackupHandlersForTest(t *testing.T, id string) (BackupHandlers, BackupSt
 	store := NewBackupStore(sqlDB)
 	configureBackupServicePolicy(t, ctx, store)
 	recorder := &platformAuditCapture{}
+	env := RuntimeEnvironment{PublicBaseURL: "https://workstation.test", DataDir: t.TempDir(), KubeconfigPath: filepath.Join(t.TempDir(), "missing-kubeconfig.yaml")}
 	service := BackupService{
 		Store:          store,
 		SQLDB:          sqlDB,
-		Env:            RuntimeEnvironment{PublicBaseURL: "https://workstation.test", DataDir: t.TempDir()},
+		Env:            env,
 		PackageBuilder: BackupPackageBuilder{WorkDir: t.TempDir()},
 		NowMillis:      fixedBackupClock(5000, 5100, 5200, 5300, 5400),
 		NewID:          fixedBackupID(id),
 		SnapshotSQLite: SnapshotSQLite,
 	}
+	restoreService := RestoreService{
+		Store:     store,
+		Env:       env,
+		UploadDir: filepath.Join(t.TempDir(), "restore-uploads"),
+		Prechecker: RestorePrechecker{
+			Env: env,
+			CurrentSchemaVersion: func(context.Context) (int64, error) {
+				return 20, nil
+			},
+		},
+		NowMillis: fixedBackupClock(6000, 6100, 6200, 6300, 6400, 6500, 6600),
+		NewID:     sequentialRestoreID(id),
+	}
 	return BackupHandlers{
-		Service:       service,
-		AuditRecorder: recorder,
+		Service:        service,
+		RestoreService: restoreService,
+		AuditRecorder:  recorder,
 	}, store, recorder
 }
 
@@ -198,11 +345,48 @@ func createBackupViaService(t *testing.T, service BackupService, id string) Back
 }
 
 func backupHandlerRequest(method string, target string) *http.Request {
-	req := httptest.NewRequest(method, target, nil)
+	return backupHandlerRequestWithBody(method, target, nil)
+}
+
+func backupHandlerRequestWithBody(method string, target string, body *bytes.Buffer) *http.Request {
+	var reader *bytes.Reader
+	if body == nil {
+		reader = bytes.NewReader(nil)
+	} else {
+		reader = bytes.NewReader(body.Bytes())
+	}
+	req := httptest.NewRequest(method, target, reader)
 	actor := shared.AuditActor{UserID: "user_admin", Username: "admin", ClientType: shared.AuditClientWebConsole, ClientName: shared.AuditClientWebConsoleName}
 	req = req.WithContext(shared.ContextWithAuditActor(req.Context(), actor))
 	req.Header.Set("X-Workstation-Client", shared.AuditClientWebConsole)
 	return req
+}
+
+func backupJSONHandlerRequest(method string, target string, payload any) *http.Request {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		panic(err)
+	}
+	req := backupHandlerRequestWithBody(method, target, bytes.NewBuffer(raw))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func multipartRestoreUpload(t *testing.T, fileName string, content []byte) (*bytes.Buffer, string) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		t.Fatalf("create multipart file: %v", err)
+	}
+	if _, err := part.Write(content); err != nil {
+		t.Fatalf("write multipart file: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+	return body, writer.FormDataContentType()
 }
 
 func decodeBackupHandlerData(t *testing.T, rec *httptest.ResponseRecorder, out any) {
