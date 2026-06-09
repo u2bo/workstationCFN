@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -66,7 +67,9 @@ func (p RestorePrechecker) validate(ctx context.Context, packagePath string) (Re
 	if err := p.checkSchemaCompatibility(ctx, &report); err != nil {
 		return report, err
 	}
-	p.checkAppCompatibility(&report)
+	if err := p.checkAppCompatibility(&report); err != nil {
+		return report, err
+	}
 	p.checkBackupScope(&report)
 	p.checkEnvironmentDifferences(&report)
 	if err := p.checkDirectoryPermissions(&report, packagePath); err != nil {
@@ -102,20 +105,81 @@ func (p RestorePrechecker) checkSchemaCompatibility(ctx context.Context, report 
 	return nil
 }
 
-func (p RestorePrechecker) checkAppCompatibility(report *RestorePrecheckReport) {
+func (p RestorePrechecker) checkAppCompatibility(report *RestorePrecheckReport) error {
 	manifest := report.Manifest
 	if manifest == nil {
-		return
+		return nil
+	}
+	requiredRaw := strings.TrimSpace(manifest.RequiresMinAppVersion)
+	if requiredRaw != "" {
+		required, ok := parseRestoreAppVersion(requiredRaw)
+		if !ok {
+			return failRestorePrecheck(report, "app_version", fmt.Sprintf("backup requires_min_app_version %q is not a supported numeric version", requiredRaw))
+		}
+		currentRaw := strings.TrimSpace(p.Env.AppVersion)
+		if currentRaw == "" {
+			return failRestorePrecheck(report, "app_version", fmt.Sprintf("current app version is required to validate backup minimum app version %s", requiredRaw))
+		}
+		current, ok := parseRestoreAppVersion(currentRaw)
+		if !ok {
+			return failRestorePrecheck(report, "app_version", fmt.Sprintf("current app version %q is not a supported numeric version", currentRaw))
+		}
+		if compareRestoreAppVersion(current, required) < 0 {
+			return failRestorePrecheck(report, "app_version", fmt.Sprintf("current app version %s is lower than backup requires_min_app_version %s", currentRaw, requiredRaw))
+		}
+		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, fmt.Sprintf("current app version %s satisfies backup requires_min_app_version %s", currentRaw, requiredRaw))
+		return nil
 	}
 	switch {
-	case strings.TrimSpace(manifest.AppVersion) == "" && strings.TrimSpace(manifest.RequiresMinAppVersion) == "":
-		report.Warnings = append(report.Warnings, "backup package does not declare app version metadata; full semver compatibility is not evaluated in this release")
-		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, "app version metadata missing; full semver compatibility not evaluated")
-	case strings.TrimSpace(manifest.RequiresMinAppVersion) != "":
-		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, fmt.Sprintf("backup requires minimum app version %s; full semver compatibility is not evaluated in this release", manifest.RequiresMinAppVersion))
+	case strings.TrimSpace(manifest.AppVersion) == "":
+		report.Warnings = append(report.Warnings, "backup package does not declare app version metadata; no minimum app version requirement was provided")
+		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, "no minimum app version requirement was provided")
 	default:
-		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, fmt.Sprintf("backup app version %s recorded; full semver compatibility is not evaluated in this release", manifest.AppVersion))
+		addBackupValidationCheck(report, "app_version", BackupValidationCheckPassed, fmt.Sprintf("backup app version %s recorded without a minimum app version requirement", manifest.AppVersion))
 	}
+	return nil
+}
+
+func parseRestoreAppVersion(raw string) ([3]int, bool) {
+	var version [3]int
+	value := strings.TrimSpace(raw)
+	value = strings.TrimPrefix(value, "v")
+	value = strings.TrimPrefix(value, "V")
+	if value == "" {
+		return version, false
+	}
+	parts := strings.Split(value, ".")
+	if len(parts) == 0 || len(parts) > 3 {
+		return version, false
+	}
+	for index, part := range parts {
+		if part == "" {
+			return version, false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return version, false
+			}
+		}
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return version, false
+		}
+		version[index] = number
+	}
+	return version, true
+}
+
+func compareRestoreAppVersion(left [3]int, right [3]int) int {
+	for i := 0; i < len(left); i++ {
+		switch {
+		case left[i] < right[i]:
+			return -1
+		case left[i] > right[i]:
+			return 1
+		}
+	}
+	return 0
 }
 
 func (p RestorePrechecker) checkBackupScope(report *RestorePrecheckReport) {

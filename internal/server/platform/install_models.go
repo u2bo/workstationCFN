@@ -12,6 +12,7 @@ const (
 
 type RuntimeEnvironment struct {
 	PublicBaseURL        string
+	AppVersion           string
 	DataDir              string
 	DatabasePath         string
 	LogsDir              string

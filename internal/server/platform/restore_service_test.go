@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -85,6 +86,108 @@ func TestRestorePrecheckerValidateWarnsOnPublicBaseURLMismatch(t *testing.T) {
 	}
 }
 
+func TestRestorePrecheckerValidateRejectsCurrentAppVersionBelowRequiredMinimum(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:         BackupFormatVersion,
+		BackupID:              "backup_requires_newer_app",
+		SchemaVersion:         20,
+		SourcePublicBaseURL:   "https://workstation.test",
+		AppVersion:            "1.4.0",
+		RequiresMinAppVersion: "v1.3.0",
+		BackupScope:           []string{"database"},
+	})
+	prechecker := restorePrecheckerForTest(20)
+	prechecker.Env.AppVersion = "1.2.9"
+
+	report, err := prechecker.Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected app version compatibility error")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report for app version incompatibility, got %+v", report)
+	}
+	if !restoreReportHasFailedCheck(report, "app_version") {
+		t.Fatalf("expected app_version failed check, got %+v", report.Checks)
+	}
+	if !strings.Contains(report.FailureReason, "1.2.9") || !strings.Contains(report.FailureReason, "1.3.0") {
+		t.Fatalf("expected visible app version failure reason, got %q", report.FailureReason)
+	}
+}
+
+func TestRestorePrecheckerValidateAcceptsSupportedAppVersionForms(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:         BackupFormatVersion,
+		BackupID:              "backup_requires_supported_app",
+		SchemaVersion:         20,
+		SourcePublicBaseURL:   "https://workstation.test",
+		AppVersion:            "1.4.0",
+		RequiresMinAppVersion: "1.3",
+		BackupScope:           []string{"database"},
+	})
+	prechecker := restorePrecheckerForTest(20)
+	prechecker.Env.AppVersion = "v1.3.0"
+
+	report, err := prechecker.Validate(ctx, archive)
+
+	if err != nil {
+		t.Fatalf("expected compatible app version to pass: %v", err)
+	}
+	if !report.Valid || !restoreReportHasPassedCheck(report, "app_version") {
+		t.Fatalf("expected app_version passed check, got %+v", report)
+	}
+}
+
+func TestRestorePrecheckerValidateRejectsUnparseableRequiredAppVersion(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:         BackupFormatVersion,
+		BackupID:              "backup_bad_required_app",
+		SchemaVersion:         20,
+		SourcePublicBaseURL:   "https://workstation.test",
+		AppVersion:            "1.4.0",
+		RequiresMinAppVersion: "release-new",
+		BackupScope:           []string{"database"},
+	})
+	prechecker := restorePrecheckerForTest(20)
+	prechecker.Env.AppVersion = "1.4.0"
+
+	report, err := prechecker.Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected unparseable required app version to fail")
+	}
+	if report.Valid || !restoreReportHasFailedCheck(report, "app_version") {
+		t.Fatalf("expected failed app_version check, got %+v", report)
+	}
+}
+
+func TestRestorePrecheckerValidateRejectsMissingCurrentAppVersionWhenMinimumRequired(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:         BackupFormatVersion,
+		BackupID:              "backup_missing_current_app",
+		SchemaVersion:         20,
+		SourcePublicBaseURL:   "https://workstation.test",
+		AppVersion:            "1.4.0",
+		RequiresMinAppVersion: "1",
+		BackupScope:           []string{"database"},
+	})
+	prechecker := restorePrecheckerForTest(20)
+	prechecker.Env.AppVersion = ""
+
+	report, err := prechecker.Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected missing current app version to fail when backup declares a minimum")
+	}
+	if report.Valid || !restoreReportHasFailedCheck(report, "app_version") {
+		t.Fatalf("expected failed app_version check, got %+v", report)
+	}
+}
+
 func TestRestoreServiceDryRunCreatesRestoreJobAndReportWithoutChangingCurrentDB(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newBackupStoreTestDB(t)
@@ -125,6 +228,39 @@ func TestRestoreServiceDryRunCreatesRestoreJobAndReportWithoutChangingCurrentDB(
 	}
 }
 
+func TestRestoreServiceUploadRejectsPackageOverDefaultLimit(t *testing.T) {
+	service := RestoreService{
+		UploadDir: t.TempDir(),
+		NewID:     sequentialRestoreID("restore_default_upload_limit"),
+	}
+
+	_, err := service.Upload(context.Background(), "backup.wsbak", newSeekableZeroReader(defaultRestoreMaxUploadBytes+1))
+
+	if err == nil {
+		t.Fatal("expected default restore upload size limit error")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "exceeds limit") {
+		t.Fatalf("expected size limit error, got %v", err)
+	}
+}
+
+func TestRestoreServiceUploadRejectsPackageOverCustomLimit(t *testing.T) {
+	service := RestoreService{
+		UploadDir: t.TempDir(),
+		Limits:    BackupPackageLimits{MaxUploadBytes: 8},
+		NewID:     sequentialRestoreID("restore_custom_upload_limit"),
+	}
+
+	_, err := service.Upload(context.Background(), "backup.wsbak", strings.NewReader("0123456789"))
+
+	if err == nil {
+		t.Fatal("expected custom restore upload size limit error")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "exceeds limit") {
+		t.Fatalf("expected size limit error, got %v", err)
+	}
+}
+
 func TestRestoreServiceDryRunDoesNotCreateBackupJobs(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newBackupStoreTestDB(t)
@@ -148,6 +284,39 @@ func TestRestoreServiceDryRunDoesNotCreateBackupJobs(t *testing.T) {
 	}
 	if backups.Total != 0 || len(backups.Items) != 0 {
 		t.Fatalf("dry-run must not create backup jobs, got %+v", backups)
+	}
+}
+
+func TestRestoreServiceDryRunFailureMarksRestoreJobFailed(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_failed_dry_run",
+		SchemaVersion:       21,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	service := restoreServiceForTest(t, store, "restore_failed_dry_run", 20)
+
+	job, err := service.DryRun(ctx, archive, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected dry-run to fail")
+	}
+	if job.ID != "restore_failed_dry_run_1" || job.Status != RestoreJobFailed {
+		t.Fatalf("expected failed dry-run restore job, got %+v", job)
+	}
+	if strings.TrimSpace(job.FailureReason) == "" || !strings.Contains(job.FailureReason, "schema") {
+		t.Fatalf("expected visible dry-run failure reason, got %+v", job)
+	}
+	stored, getErr := store.GetRestoreJob(ctx, job.ID)
+	if getErr != nil {
+		t.Fatalf("get failed dry-run restore job: %v", getErr)
+	}
+	if stored.Status != RestoreJobFailed || stored.FailureReason == "" || stored.PrecheckReport.FailureReason == "" {
+		t.Fatalf("expected stored failed dry-run job with report, got %+v", stored)
 	}
 }
 
@@ -328,6 +497,15 @@ func restoreReportHasFailedCheck(report RestorePrecheckReport, name string) bool
 	return false
 }
 
+func restoreReportHasPassedCheck(report RestorePrecheckReport, name string) bool {
+	for _, check := range report.Checks {
+		if check.Name == name && check.Status == BackupValidationCheckPassed {
+			return true
+		}
+	}
+	return false
+}
+
 func stringSliceContains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {
@@ -335,4 +513,48 @@ func stringSliceContains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+type seekableZeroReader struct {
+	size int64
+	pos  int64
+}
+
+func newSeekableZeroReader(size int64) *seekableZeroReader {
+	return &seekableZeroReader{size: size}
+}
+
+func (r *seekableZeroReader) Read(p []byte) (int, error) {
+	if r.pos >= r.size {
+		return 0, io.EOF
+	}
+	remaining := r.size - r.pos
+	n := len(p)
+	if int64(n) > remaining {
+		n = int(remaining)
+	}
+	for i := 0; i < n; i++ {
+		p[i] = 0
+	}
+	r.pos += int64(n)
+	return n, nil
+}
+
+func (r *seekableZeroReader) Seek(offset int64, whence int) (int64, error) {
+	var next int64
+	switch whence {
+	case io.SeekStart:
+		next = offset
+	case io.SeekCurrent:
+		next = r.pos + offset
+	case io.SeekEnd:
+		next = r.size + offset
+	default:
+		return 0, errors.New("invalid seek whence")
+	}
+	if next < 0 {
+		return 0, errors.New("negative seek position")
+	}
+	r.pos = next
+	return r.pos, nil
 }

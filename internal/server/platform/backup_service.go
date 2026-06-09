@@ -270,6 +270,7 @@ func (s BackupService) backupManifest(id string, jobType BackupJobType, createdA
 		CreatedAt:           time.UnixMilli(createdAtMillis).UTC().Format(time.RFC3339),
 		SourceHostname:      hostname,
 		SourcePublicBaseURL: s.Env.PublicBaseURL,
+		AppVersion:          s.Env.AppVersion,
 		BackupScope:         []string{"database"},
 	}, nil
 }

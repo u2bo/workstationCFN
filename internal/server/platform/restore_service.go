@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const defaultRestoreMaxUploadBytes int64 = 1024 * 1024 * 1024
+
 type RestoreService struct {
 	Store      BackupStore
 	Env        RuntimeEnvironment
@@ -36,6 +38,12 @@ func (s RestoreService) Upload(ctx context.Context, originalName string, input i
 	if err := checkWritableRestoreDir(uploadDir); err != nil {
 		return RestoreUpload{}, fmt.Errorf("restore upload dir is not writable: %w", err)
 	}
+	limits := s.effectiveLimits()
+	if sizeBytes, ok, err := restoreUploadRemainingSize(input); err != nil {
+		return RestoreUpload{}, err
+	} else if ok && limits.MaxUploadBytes > 0 && sizeBytes > limits.MaxUploadBytes {
+		return RestoreUpload{}, RestoreValidationError{Message: fmt.Sprintf("restore upload size %d exceeds limit %d", sizeBytes, limits.MaxUploadBytes)}
+	}
 
 	id, err := s.newID("upload")
 	if err != nil {
@@ -53,7 +61,7 @@ func (s RestoreService) Upload(ctx context.Context, originalName string, input i
 		}
 	}()
 
-	sizeBytes, err := copyRestoreUpload(ctx, output, input, s.effectiveLimits())
+	sizeBytes, err := copyRestoreUpload(ctx, output, input, limits)
 	closeErr := output.Close()
 	if err != nil {
 		return RestoreUpload{}, err
@@ -161,7 +169,11 @@ func (s RestoreService) effectivePrechecker() RestorePrechecker {
 }
 
 func (s RestoreService) effectiveLimits() BackupPackageLimits {
-	return s.Limits
+	limits := s.Limits
+	if limits.MaxUploadBytes <= 0 {
+		limits.MaxUploadBytes = defaultRestoreMaxUploadBytes
+	}
+	return limits
 }
 
 func (s RestoreService) restoreUploadDir() string {
@@ -207,25 +219,18 @@ func restoreUploadFileName(originalName string) (string, error) {
 }
 
 func copyRestoreUpload(ctx context.Context, output *os.File, input io.Reader, limits BackupPackageLimits) (int64, error) {
-	if limits.MaxUploadBytes <= 0 {
-		written, err := copyRestoreUploadWithContext(ctx, output, input)
-		if err != nil {
-			return written, fmt.Errorf("write restore upload file: %w", err)
-		}
-		return written, nil
-	}
-	limited := io.LimitReader(input, limits.MaxUploadBytes+1)
-	written, err := copyRestoreUploadWithContext(ctx, output, limited)
+	written, err := copyRestoreUploadWithContext(ctx, output, input, limits.MaxUploadBytes)
 	if err != nil {
+		var validationErr RestoreValidationError
+		if errors.As(err, &validationErr) {
+			return written, err
+		}
 		return written, fmt.Errorf("write restore upload file: %w", err)
-	}
-	if written > limits.MaxUploadBytes {
-		return written, RestoreValidationError{Message: fmt.Sprintf("restore upload size %d exceeds limit %d", written, limits.MaxUploadBytes)}
 	}
 	return written, nil
 }
 
-func copyRestoreUploadWithContext(ctx context.Context, output *os.File, input io.Reader) (int64, error) {
+func copyRestoreUploadWithContext(ctx context.Context, output *os.File, input io.Reader, maxBytes int64) (int64, error) {
 	buffer := make([]byte, 32*1024)
 	var written int64
 	for {
@@ -234,6 +239,10 @@ func copyRestoreUploadWithContext(ctx context.Context, output *os.File, input io
 		}
 		n, readErr := input.Read(buffer)
 		if n > 0 {
+			nextWritten := written + int64(n)
+			if maxBytes > 0 && nextWritten > maxBytes {
+				return written, RestoreValidationError{Message: fmt.Sprintf("restore upload size exceeds limit %d", maxBytes)}
+			}
 			count, writeErr := output.Write(buffer[:n])
 			written += int64(count)
 			if writeErr != nil {
@@ -253,4 +262,26 @@ func copyRestoreUploadWithContext(ctx context.Context, output *os.File, input io
 			return written, readErr
 		}
 	}
+}
+
+func restoreUploadRemainingSize(input io.Reader) (int64, bool, error) {
+	seeker, ok := input.(io.Seeker)
+	if !ok {
+		return 0, false, nil
+	}
+	current, err := seeker.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return 0, false, fmt.Errorf("read restore upload stream position: %w", err)
+	}
+	end, err := seeker.Seek(0, io.SeekEnd)
+	if err != nil {
+		return 0, false, fmt.Errorf("read restore upload size: %w", err)
+	}
+	if _, err := seeker.Seek(current, io.SeekStart); err != nil {
+		return 0, false, fmt.Errorf("restore upload stream position: %w", err)
+	}
+	if end < current {
+		return 0, false, fmt.Errorf("restore upload stream size is invalid")
+	}
+	return end - current, true, nil
 }
