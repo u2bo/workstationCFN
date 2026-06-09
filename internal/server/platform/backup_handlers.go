@@ -264,6 +264,32 @@ func (h BackupHandlers) HandleRestoreDryRun(w http.ResponseWriter, r *http.Reque
 	httpapi.WriteJSON(w, http.StatusOK, RestoreJobResponse{Job: job})
 }
 
+func (h BackupHandlers) HandleRestoreExecute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	var req RestorePackageRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	actor := platformAuditActor(r)
+	job, err := h.RestoreService.ExecuteCurrentRestore(r.Context(), req.UploadReference(), firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+	if err != nil {
+		if auditErr := h.recordAudit(r, restoreJobAuditEvent("execute", job, shared.AuditResultFailure, err.Error())); auditErr != nil {
+			writeBackupError(w, auditErr)
+			return
+		}
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, restoreJobAuditEvent("execute", job, shared.AuditResultSuccess, "")); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, RestoreJobResponse{Job: job})
+}
+
 func (h BackupHandlers) HandleRestoreJobs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeInstallMethodNotAllowed(w)
@@ -442,6 +468,18 @@ func writeBackupError(w http.ResponseWriter, err error) {
 	var validationErr BackupPolicyValidationError
 	if errors.As(err, &validationErr) {
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusBadRequest, Code: "BACKUP_POLICY_INVALID", Message: validationErr.Error()})
+		return
+	}
+	var executionErr RestoreExecutionError
+	if errors.As(err, &executionErr) {
+		status := http.StatusConflict
+		if executionErr.Code == "MAINTENANCE_LOCK_ACTIVE" {
+			status = http.StatusServiceUnavailable
+		}
+		if executionErr.Code == RestoreMaintenanceLockRequiredCode {
+			status = http.StatusInternalServerError
+		}
+		httpapi.WriteError(w, httpapi.HTTPError{Status: status, Code: executionErr.Code, Message: executionErr.Error()})
 		return
 	}
 	httpapi.WriteError(w, err)

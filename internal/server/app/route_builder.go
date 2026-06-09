@@ -73,6 +73,17 @@ type ControlPlanePlatformRoutes struct {
 	ServerPreflight        http.Handler
 	ServerPreflightReports http.Handler
 	ServerComponents       http.Handler
+	BackupsOverview        http.Handler
+	Backups                http.Handler
+	BackupDetail           http.Handler
+	BackupDownload         http.Handler
+	BackupPolicy           http.Handler
+	RestoreUpload          http.Handler
+	RestoreValidate        http.Handler
+	RestoreDryRun          http.Handler
+	RestoreExecute         http.Handler
+	RestoreJobs            http.Handler
+	RestoreJobDetail       http.Handler
 }
 
 type ControlPlaneComputeRoutes struct {
@@ -171,6 +182,17 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/v1/platform/server-preflight", routes.Platform.ServerPreflight)
 	registerRoute(mux, "/api/v1/platform/server-preflight/reports", routes.Platform.ServerPreflightReports)
 	registerRoute(mux, "/api/v1/platform/server-components", routes.Platform.ServerComponents)
+	registerRoute(mux, "/api/v1/platform/backups/overview", routes.Platform.BackupsOverview)
+	registerRoute(mux, "/api/v1/platform/backups", routes.Platform.Backups)
+	registerRoute(mux, "/api/v1/platform/backups/{id}/download", routes.Platform.BackupDownload)
+	registerRoute(mux, "/api/v1/platform/backups/{id}", routes.Platform.BackupDetail)
+	registerRoute(mux, "/api/v1/platform/backup-policy", routes.Platform.BackupPolicy)
+	registerRoute(mux, "/api/v1/platform/restore/upload", routes.Platform.RestoreUpload)
+	registerRoute(mux, "/api/v1/platform/restore/validate", routes.Platform.RestoreValidate)
+	registerRoute(mux, "/api/v1/platform/restore/dry-run", routes.Platform.RestoreDryRun)
+	registerRoute(mux, "/api/v1/platform/restore/execute", routes.Platform.RestoreExecute)
+	registerRoute(mux, "/api/v1/platform/restore-jobs", routes.Platform.RestoreJobs)
+	registerRoute(mux, "/api/v1/platform/restore-jobs/{id}", routes.Platform.RestoreJobDetail)
 	registerRoute(mux, "/api/v1/nodes", routes.Nodes.Nodes)
 	registerRoute(mux, "/api/v1/nodes/", routes.Nodes.NodeRoute)
 

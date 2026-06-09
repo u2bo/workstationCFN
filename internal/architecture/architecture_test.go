@@ -73,6 +73,113 @@ func TestCmdWorkstationServerDoesNotOwnDirectSQLAccess(t *testing.T) {
 	}
 }
 
+func TestCmdWorkstationServerDoesNotOwnBackupRestorePersistenceSQL(t *testing.T) {
+	root := filepath.Join("..", "..", "cmd", "workstation-server")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		source := string(data)
+		for _, forbidden := range []string{
+			"backup_jobs",
+			"restore_jobs",
+			"backup_policies",
+		} {
+			if strings.Contains(source, forbidden) {
+				t.Fatalf("%s owns backup/restore table SQL %q; keep persistence logic in internal/server/platform", path, forbidden)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCmdWorkstationServerDoesNotOwnBackupPackagingOrChecksums(t *testing.T) {
+	root := filepath.Join("..", "..", "cmd", "workstation-server")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		source := string(data)
+		for _, forbidden := range []string{
+			`"archive/zip"`,
+			"zip.NewWriter",
+			"zip.OpenReader",
+			"sha256.New",
+			"checksums.json",
+			"manifest.json",
+			"func ValidateBackupPackage(",
+			"func SnapshotSQLite(",
+		} {
+			if strings.Contains(source, forbidden) {
+				t.Fatalf("%s owns backup package/checksum implementation %q; keep it in internal/server/platform", path, forbidden)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackupRestoreBusinessLogicLivesInPlatformPackage(t *testing.T) {
+	required := []string{
+		filepath.Join("..", "..", "internal", "server", "platform", "backup_store.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "backup_package.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "backup_service.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "backup_policy.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "restore_precheck.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "restore_service.go"),
+		filepath.Join("..", "..", "internal", "server", "platform", "backup_handlers.go"),
+	}
+	for _, path := range required {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("required backup/restore platform file missing %s: %v", path, err)
+		}
+		if info.IsDir() {
+			t.Fatalf("required backup/restore platform file is a directory: %s", path)
+		}
+	}
+
+	root := filepath.Join("..", "..", "cmd", "workstation-server")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		source := string(data)
+		for _, forbidden := range []string{
+			"func (a *app) createBackup",
+			"func (a *app) createManualBackup",
+			"func (a *app) validateRestore",
+			"func (a *app) dryRunRestore",
+			"func (a *app) executeCurrentRestore",
+		} {
+			if strings.Contains(source, forbidden) {
+				t.Fatalf("%s owns backup/restore business workflow %q; keep it in internal/server/platform", path, forbidden)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCmdPackagesStayThin(t *testing.T) {
 	thresholds := map[string]int64{
 		filepath.Join("cmd", "workstation-agent", "main.go"):                                       6000,

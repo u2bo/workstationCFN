@@ -101,6 +101,17 @@ func (b controlPlanePlatformBindings) toAppRoutes() serverapp.ControlPlanePlatfo
 		ServerPreflight:        b.ServerPreflight,
 		ServerPreflightReports: b.ServerPreflightReports,
 		ServerComponents:       b.ServerComponents,
+		BackupsOverview:        b.BackupsOverview,
+		Backups:                b.Backups,
+		BackupDetail:           b.BackupDetail,
+		BackupDownload:         b.BackupDownload,
+		BackupPolicy:           b.BackupPolicy,
+		RestoreUpload:          b.RestoreUpload,
+		RestoreValidate:        b.RestoreValidate,
+		RestoreDryRun:          b.RestoreDryRun,
+		RestoreExecute:         b.RestoreExecute,
+		RestoreJobs:            b.RestoreJobs,
+		RestoreJobDetail:       b.RestoreJobDetail,
 	}
 }
 
