@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -252,6 +253,12 @@ func TestSnapshotSQLiteRejectsEmptyTargetPath(t *testing.T) {
 	}
 }
 
+func TestSnapshotSQLiteRejectsNilDatabase(t *testing.T) {
+	if err := SnapshotSQLite(context.Background(), nil, filepath.Join(t.TempDir(), "snapshot.db")); err == nil {
+		t.Fatal("expected nil sqlite database error")
+	}
+}
+
 func TestSnapshotSQLiteSupportsQuotedTargetPath(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -281,6 +288,32 @@ func TestSnapshotSQLiteSupportsQuotedTargetPath(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("expected snapshot row count 1, got %d", count)
+	}
+}
+
+func TestSnapshotSQLiteLiteralFallbackIsConservative(t *testing.T) {
+	fallbackErrors := []error{
+		errors.New(`SQL logic error: near "?": syntax error`),
+		errors.New("unsupported parameter in VACUUM INTO"),
+		errors.New("syntax error around VACUUM INTO"),
+	}
+	for _, err := range fallbackErrors {
+		if !shouldFallbackSnapshotSQLiteLiteral(err) {
+			t.Fatalf("expected fallback for %q", err)
+		}
+	}
+
+	realErrors := []error{
+		errors.New("permission denied"),
+		errors.New("unable to open database file"),
+		errors.New("disk I/O error"),
+		context.Canceled,
+		nil,
+	}
+	for _, err := range realErrors {
+		if shouldFallbackSnapshotSQLiteLiteral(err) {
+			t.Fatalf("did not expect fallback for %v", err)
+		}
 	}
 }
 

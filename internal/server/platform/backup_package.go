@@ -250,6 +250,11 @@ func SnapshotSQLite(ctx context.Context, sqlDB *sql.DB, targetPath string) error
 	if sqlDB == nil {
 		return errors.New("sqlite database is required")
 	}
+	if _, err := sqlDB.ExecContext(ctx, "VACUUM INTO ?", targetPath); err == nil {
+		return nil
+	} else if !shouldFallbackSnapshotSQLiteLiteral(err) {
+		return err
+	}
 	_, err := sqlDB.ExecContext(ctx, "VACUUM INTO "+sqliteStringLiteral(targetPath))
 	return err
 }
@@ -603,4 +608,15 @@ func addBackupValidationCheck(report *BackupPackageValidationReport, name string
 
 func sqliteStringLiteral(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+func shouldFallbackSnapshotSQLiteLiteral(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, `near "?"`) ||
+		strings.Contains(message, "unsupported") ||
+		strings.Contains(message, "not supported") ||
+		strings.Contains(message, "syntax error")
 }
