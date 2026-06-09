@@ -12,21 +12,39 @@ import (
 )
 
 type BackupService struct {
-	Store          BackupStore
-	SQLDB          *sql.DB
-	Env            RuntimeEnvironment
-	PackageBuilder BackupPackageBuilder
-	NowMillis      func(context.Context) int64
-	NewID          func(prefix string) (string, error)
-	SnapshotSQLite func(context.Context, *sql.DB, string) error
+	Store           BackupStore
+	SQLDB           *sql.DB
+	Env             RuntimeEnvironment
+	PackageBuilder  BackupPackageBuilder
+	MaintenanceLock *MaintenanceLock
+	NowMillis       func(context.Context) int64
+	NewID           func(prefix string) (string, error)
+	SnapshotSQLite  func(context.Context, *sql.DB, string) error
 }
 
 func (s BackupService) CreateManualBackup(ctx context.Context, actorID string) (BackupJob, error) {
-	return s.createBackup(ctx, BackupJobManual, actorID)
+	return s.createBackupWithMaintenance(ctx, BackupJobManual, actorID, "manual_backup")
 }
 
 func (s BackupService) CreateScheduledBackup(ctx context.Context) (BackupJob, error) {
-	return s.createBackup(ctx, BackupJobScheduled, backupSchedulerActor)
+	return s.createBackupWithMaintenance(ctx, BackupJobScheduled, backupSchedulerActor, "scheduled_backup")
+}
+
+// CreatePreRestoreSnapshot is called by restore execution after it already holds the maintenance lock.
+func (s BackupService) CreatePreRestoreSnapshot(ctx context.Context, actorID string) (BackupJob, error) {
+	return s.createBackup(ctx, BackupJobPreRestoreSnapshot, actorID)
+}
+
+func (s BackupService) createBackupWithMaintenance(ctx context.Context, jobType BackupJobType, actorID string, reason string) (BackupJob, error) {
+	if s.MaintenanceLock == nil {
+		return s.createBackup(ctx, jobType, actorID)
+	}
+	release, acquired := s.MaintenanceLock.TryAcquire(reason)
+	if !acquired {
+		return BackupJob{}, fmt.Errorf("maintenance lock active: %s", s.MaintenanceLock.Reason())
+	}
+	defer release()
+	return s.createBackup(ctx, jobType, actorID)
 }
 
 func (s BackupService) createBackup(ctx context.Context, jobType BackupJobType, actorID string) (BackupJob, error) {

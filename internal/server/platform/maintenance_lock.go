@@ -2,38 +2,35 @@ package platform
 
 import (
 	"context"
+	"strings"
 	"sync"
 )
 
 type MaintenanceLock struct {
-	mu   sync.Mutex
-	held bool
+	mu     sync.Mutex
+	held   bool
+	reason string
 }
 
 func NewMaintenanceLock() *MaintenanceLock {
 	return &MaintenanceLock{}
 }
 
-func (l *MaintenanceLock) MaintenanceLockHeld(ctx context.Context) (bool, error) {
+func (l *MaintenanceLock) MaintenanceLockHeld(ctx context.Context) bool {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false
 		}
 	}
 	if l == nil {
-		return false, nil
+		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.held, nil
+	return l.held
 }
 
-func (l *MaintenanceLock) TryAcquire(ctx context.Context) (func(), bool) {
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return nil, false
-		}
-	}
+func (l *MaintenanceLock) TryAcquire(reason string) (func(), bool) {
 	if l == nil {
 		return nil, false
 	}
@@ -43,12 +40,40 @@ func (l *MaintenanceLock) TryAcquire(ctx context.Context) (func(), bool) {
 		return nil, false
 	}
 	l.held = true
+	l.reason = maintenanceReason(reason)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			l.held = false
+			l.reason = ""
 		})
 	}, true
+}
+
+func (l *MaintenanceLock) Active() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.held
+}
+
+func (l *MaintenanceLock) Reason() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reason
+}
+
+func maintenanceReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return "maintenance"
+	}
+	return reason
 }

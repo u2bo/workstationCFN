@@ -31,12 +31,13 @@ func (a *app) backupScheduler() serverplatform.BackupScheduler {
 func (a *app) backupService(store serverplatform.BackupStore) serverplatform.BackupService {
 	env := a.platformRuntimeEnvironment()
 	return serverplatform.BackupService{
-		Store:          store,
-		SQLDB:          a.sqlDB,
-		Env:            env,
-		PackageBuilder: serverplatform.BackupPackageBuilder{WorkDir: filepath.Join(env.DataDir, "backup-work")},
-		NowMillis:      contextNow,
-		NewID:          randomID,
-		SnapshotSQLite: serverplatform.SnapshotSQLite,
+		Store:           store,
+		SQLDB:           a.sqlDB,
+		Env:             env,
+		PackageBuilder:  serverplatform.BackupPackageBuilder{WorkDir: filepath.Join(env.DataDir, "backup-work")},
+		MaintenanceLock: a.maintenanceLock,
+		NowMillis:       contextNow,
+		NewID:           randomID,
+		SnapshotSQLite:  serverplatform.SnapshotSQLite,
 	}
 }

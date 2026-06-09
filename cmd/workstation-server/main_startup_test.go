@@ -107,7 +107,7 @@ func TestAppBackupSchedulerUsesSharedMaintenanceLock(t *testing.T) {
 		t.Fatalf("backup scheduler should use the app shared maintenance lock, got %T", scheduler.Locker)
 	}
 
-	release, acquired := app.maintenanceLock.TryAcquire(ctx)
+	release, acquired := app.maintenanceLock.TryAcquire("restore_current")
 	if !acquired {
 		t.Fatal("expected to acquire shared maintenance lock")
 	}

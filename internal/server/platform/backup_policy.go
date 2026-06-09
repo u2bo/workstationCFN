@@ -239,7 +239,7 @@ func backupRetentionCandidate(job BackupJob) bool {
 }
 
 type MaintenanceLocker interface {
-	MaintenanceLockHeld(context.Context) (bool, error)
+	MaintenanceLockHeld(context.Context) bool
 }
 
 type BackupScheduler struct {
@@ -283,14 +283,8 @@ func (s *BackupScheduler) RunDueOnce(ctx context.Context) error {
 	if !policy.Enabled {
 		return nil
 	}
-	if s.Locker != nil {
-		held, err := s.Locker.MaintenanceLockHeld(ctx)
-		if err != nil {
-			return err
-		}
-		if held {
-			return nil
-		}
+	if s.Locker != nil && s.Locker.MaintenanceLockHeld(ctx) {
+		return nil
 	}
 	if !backupPolicyDue(policy, now) {
 		return nil

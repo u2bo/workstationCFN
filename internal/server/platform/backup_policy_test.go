@@ -167,38 +167,26 @@ func TestMaintenanceLockReportsHeldWhileAcquired(t *testing.T) {
 	ctx := context.Background()
 	lock := NewMaintenanceLock()
 
-	held, err := lock.MaintenanceLockHeld(ctx)
-	if err != nil {
-		t.Fatalf("check maintenance lock: %v", err)
-	}
-	if held {
+	if lock.MaintenanceLockHeld(ctx) {
 		t.Fatal("new maintenance lock should not be held")
 	}
 
-	release, acquired := lock.TryAcquire(ctx)
+	release, acquired := lock.TryAcquire("scheduled_backup")
 	if !acquired {
 		t.Fatal("expected maintenance lock acquisition")
 	}
 	t.Cleanup(release)
 
-	held, err = lock.MaintenanceLockHeld(ctx)
-	if err != nil {
-		t.Fatalf("check acquired maintenance lock: %v", err)
-	}
-	if !held {
+	if !lock.MaintenanceLockHeld(ctx) {
 		t.Fatal("maintenance lock should report held while acquired")
 	}
-	if secondRelease, secondAcquired := lock.TryAcquire(ctx); secondAcquired {
+	if secondRelease, secondAcquired := lock.TryAcquire("restore_current"); secondAcquired {
 		secondRelease()
 		t.Fatal("maintenance lock should reject concurrent acquisition")
 	}
 
 	release()
-	held, err = lock.MaintenanceLockHeld(ctx)
-	if err != nil {
-		t.Fatalf("check released maintenance lock: %v", err)
-	}
-	if held {
+	if lock.MaintenanceLockHeld(ctx) {
 		t.Fatal("maintenance lock should not be held after release")
 	}
 }
@@ -509,8 +497,8 @@ type backupPolicyTestLocker struct {
 	held bool
 }
 
-func (l backupPolicyTestLocker) MaintenanceLockHeld(context.Context) (bool, error) {
-	return l.held, nil
+func (l backupPolicyTestLocker) MaintenanceLockHeld(context.Context) bool {
+	return l.held
 }
 
 func newBackupSchedulerPolicyTest(t *testing.T, id string, now time.Time) backupSchedulerPolicyTestEnv {

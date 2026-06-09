@@ -687,6 +687,280 @@ func TestRestoreServiceListAndDetailReturnValidationAndDryRunRecords(t *testing.
 	}
 }
 
+func TestRestoreExecuteRejectsWhenMaintenanceLockHeld(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_lock", 20)
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_lock",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+	release, acquired := service.MaintenanceLock.TryAcquire("manual_backup")
+	if !acquired {
+		t.Fatal("expected test lock acquisition")
+	}
+	defer release()
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected maintenance lock conflict")
+	}
+	if job.Status == RestoreJobSucceeded {
+		t.Fatalf("restore must not succeed while lock is held: %+v", job)
+	}
+	jobs, listErr := store.ListRestoreJobs(ctx, 1, 20)
+	if listErr != nil {
+		t.Fatalf("list restore jobs: %v", listErr)
+	}
+	if jobs.Total != 0 {
+		t.Fatalf("restore should be rejected before creating a job when lock is held, got %+v", jobs)
+	}
+}
+
+func TestRestoreExecuteRevalidatesPackageBeforeSnapshot(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_revalidate", 20)
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_revalidate",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+
+	if _, err := service.Validate(ctx, ref, "user_admin"); err != nil {
+		t.Fatalf("initial validate should pass before package mutation: %v", err)
+	}
+	packagePath, err := service.resolveUploadReference(ref)
+	if err != nil {
+		t.Fatalf("resolve staged package: %v", err)
+	}
+	mutateZipEntry(t, packagePath, backupDatabasePackagePath, []byte("tampered after validate"))
+	var snapshotCalled bool
+	service.PreRestoreSnapshot = func(context.Context, string) (BackupJob, error) {
+		snapshotCalled = true
+		return BackupJob{ID: "backup_pre_restore"}, nil
+	}
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected restore execute to reject mutated package")
+	}
+	if snapshotCalled {
+		t.Fatal("restore execute must not create pre-restore snapshot after revalidation failure")
+	}
+	if job.Status != RestoreJobFailed {
+		t.Fatalf("expected failed restore job, got %+v", job)
+	}
+	if !strings.Contains(strings.ToLower(job.FailureReason), "checksum") {
+		t.Fatalf("expected checksum failure reason, got %q", job.FailureReason)
+	}
+}
+
+func TestRestoreExecuteStopsWhenPreRestoreSnapshotFails(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_snapshot_fail", 20)
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_snapshot_fail",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+	events := []string{}
+	service.PreRestoreSnapshot = func(context.Context, string) (BackupJob, error) {
+		events = append(events, "snapshot")
+		return BackupJob{}, errors.New("pre snapshot boom")
+	}
+	service.DBRestoreExecutor = dbRestoreExecutorFunc(func(context.Context, DBRestoreRequest) (DBRestoreResult, error) {
+		events = append(events, "restore")
+		return DBRestoreResult{DatabaseReplaced: true}, nil
+	})
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected pre-restore snapshot failure")
+	}
+	if strings.Join(events, ",") != "snapshot" {
+		t.Fatalf("restore must stop after failed pre-snapshot, events=%+v", events)
+	}
+	if job.Status != RestoreJobFailed || !strings.Contains(job.FailureReason, "pre snapshot boom") {
+		t.Fatalf("expected failed restore job with snapshot reason, got %+v", job)
+	}
+}
+
+func TestRestoreExecuteWritesRequiresRestartReportWithoutSensitivePackageContent(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_report", 20)
+	service.ReportDir = filepath.Join(t.TempDir(), "restore-reports")
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		backupDatabasePackagePath: []byte("raw-sensitive-database-token"),
+	})
+	ref := stageRestorePackageRefForTest(t, service, archive)
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil {
+		t.Fatal("expected restore execute to require restart without DB executor")
+	}
+	if !strings.Contains(err.Error(), "RESTORE_REQUIRES_RESTART") {
+		t.Fatalf("expected RESTORE_REQUIRES_RESTART error, got %v", err)
+	}
+	if job.Status != RestoreJobFailed || !strings.Contains(job.FailureReason, "RESTORE_REQUIRES_RESTART") {
+		t.Fatalf("expected failed restore job with restart requirement, got %+v", job)
+	}
+	report := readSingleRestoreReportForTest(t, service.ReportDir)
+	if report["job_id"] != job.ID || report["status"] != string(RestoreJobFailed) || report["code"] != "RESTORE_REQUIRES_RESTART" {
+		t.Fatalf("unexpected restore report: %+v", report)
+	}
+	if report["pre_restore_snapshot_id"] == "" {
+		t.Fatalf("expected report to include pre_restore_snapshot_id, got %+v", report)
+	}
+	rawReport, err := os.ReadFile(report["_path"].(string))
+	if err != nil {
+		t.Fatalf("read restore report: %v", err)
+	}
+	if strings.Contains(string(rawReport), "raw-sensitive-database-token") {
+		t.Fatalf("restore report must not include raw package content: %s", rawReport)
+	}
+}
+
+func TestRestoreExecuteFileReplacementRemovesStaleWALAndSHM(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	targetDB := filepath.Join(t.TempDir(), "workstation-cfn.db")
+	if err := os.WriteFile(targetDB, []byte("old database"), 0o600); err != nil {
+		t.Fatalf("write target db: %v", err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.WriteFile(targetDB+suffix, []byte("stale "+suffix), 0o600); err != nil {
+			t.Fatalf("write stale sidecar: %v", err)
+		}
+	}
+
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_file_replace", 20)
+	service.Env.DatabasePath = targetDB
+	service.PreRestoreSnapshot = func(context.Context, string) (BackupJob, error) {
+		return BackupJob{ID: "backup_pre_restore_file_replace", Status: JobSucceeded}, nil
+	}
+	service.DBRestoreExecutor = dbRestoreExecutorFunc(func(ctx context.Context, req DBRestoreRequest) (DBRestoreResult, error) {
+		if err := ReplaceSQLiteDatabaseFile(ctx, req.ExtractedDatabasePath, req.TargetDatabasePath); err != nil {
+			return DBRestoreResult{}, err
+		}
+		return DBRestoreResult{DatabaseReplaced: true}, nil
+	})
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		backupDatabasePackagePath: []byte("restored database"),
+	})
+	ref := stageRestorePackageRefForTest(t, service, archive)
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err != nil {
+		t.Fatalf("execute restore with file replacement executor: %v", err)
+	}
+	if job.Status != RestoreJobSucceeded {
+		t.Fatalf("expected restore success, got %+v", job)
+	}
+	if got := string(mustReadFile(t, targetDB)); got != "restored database" {
+		t.Fatalf("target db content=%q, want restored database", got)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(targetDB + suffix); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected stale sidecar %s to be removed, stat err=%v", suffix, err)
+		}
+	}
+}
+
+func TestRestoreExecuteSuccessClearsSessionsAndWritesAuditAfterReplacement(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_success_hooks", 20)
+	service.PreRestoreSnapshot = func(context.Context, string) (BackupJob, error) {
+		return BackupJob{ID: "backup_pre_restore_success_hooks", Status: JobSucceeded}, nil
+	}
+	events := []string{}
+	service.DBRestoreExecutor = dbRestoreExecutorFunc(func(context.Context, DBRestoreRequest) (DBRestoreResult, error) {
+		events = append(events, "replace")
+		return DBRestoreResult{DatabaseReplaced: true}, nil
+	})
+	service.SessionCleaner = sessionCleanerFunc(func(context.Context) error {
+		events = append(events, "clean_sessions")
+		return nil
+	})
+	service.RestoreAuditRecorder = restoreAuditRecorderFunc(func(_ context.Context, event RestoreAuditEvent) error {
+		if event.Result != "success" {
+			t.Fatalf("expected success audit event, got %+v", event)
+		}
+		events = append(events, "audit")
+		return nil
+	})
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_success_hooks",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err != nil {
+		t.Fatalf("execute restore: %v", err)
+	}
+	if job.Status != RestoreJobSucceeded {
+		t.Fatalf("expected succeeded restore job, got %+v", job)
+	}
+	if got := strings.Join(events, ","); got != "replace,clean_sessions,audit" {
+		t.Fatalf("expected replacement before cleanup and success audit, got %s", got)
+	}
+}
+
+func TestRestoreExecuteRequiresRestartDoesNotWriteSuccessAudit(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_no_success_audit", 20)
+	var auditEvents []RestoreAuditEvent
+	service.RestoreAuditRecorder = restoreAuditRecorderFunc(func(_ context.Context, event RestoreAuditEvent) error {
+		auditEvents = append(auditEvents, event)
+		return nil
+	})
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_no_success_audit",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil || !strings.Contains(err.Error(), "RESTORE_REQUIRES_RESTART") {
+		t.Fatalf("expected RESTORE_REQUIRES_RESTART, job=%+v err=%v", job, err)
+	}
+	for _, event := range auditEvents {
+		if event.Result == "success" {
+			t.Fatalf("requires-restart path must not write success audit, events=%+v", auditEvents)
+		}
+	}
+}
+
 func buildRestorePackage(t *testing.T, manifest BackupManifest) string {
 	t.Helper()
 	if manifest.BackupScope == nil {
@@ -784,6 +1058,25 @@ func restoreServiceForTest(t *testing.T, store BackupStore, idPrefix string, cur
 	}
 }
 
+func restoreExecuteServiceForTest(t *testing.T, sqlDB *sql.DB, store BackupStore, idPrefix string, currentSchema int64) RestoreService {
+	t.Helper()
+	service := restoreServiceForTest(t, store, idPrefix, currentSchema)
+	service.MaintenanceLock = NewMaintenanceLock()
+	service.ReportDir = filepath.Join(t.TempDir(), "restore-reports")
+	backupService := BackupService{
+		Store:          store,
+		SQLDB:          sqlDB,
+		Env:            service.Env,
+		PackageBuilder: BackupPackageBuilder{WorkDir: t.TempDir()},
+		NowMillis:      fixedBackupClock(2000, 2100, 2200, 2300, 2400),
+		NewID:          sequentialBackupID(idPrefix + "_pre"),
+		SnapshotSQLite: SnapshotSQLite,
+	}
+	configureBackupServicePolicy(t, context.Background(), store)
+	service.BackupService = backupService
+	return service
+}
+
 func sequentialRestoreID(idPrefix string) func(string) (string, error) {
 	var mu sync.Mutex
 	index := 0
@@ -796,6 +1089,54 @@ func sequentialRestoreID(idPrefix string) func(string) (string, error) {
 		index++
 		return idPrefix + "_" + strconv.Itoa(index), nil
 	}
+}
+
+type dbRestoreExecutorFunc func(context.Context, DBRestoreRequest) (DBRestoreResult, error)
+
+func (f dbRestoreExecutorFunc) RestoreDatabase(ctx context.Context, req DBRestoreRequest) (DBRestoreResult, error) {
+	return f(ctx, req)
+}
+
+type sessionCleanerFunc func(context.Context) error
+
+func (f sessionCleanerFunc) ClearRestoreSessions(ctx context.Context) error {
+	return f(ctx)
+}
+
+type restoreAuditRecorderFunc func(context.Context, RestoreAuditEvent) error
+
+func (f restoreAuditRecorderFunc) RecordRestoreAudit(ctx context.Context, event RestoreAuditEvent) error {
+	return f(ctx, event)
+}
+
+func readSingleRestoreReportForTest(t *testing.T, reportDir string) map[string]any {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(reportDir, "*.json"))
+	if err != nil {
+		t.Fatalf("glob restore reports: %v", err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("expected one restore report, got %+v", matches)
+	}
+	raw, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatalf("read restore report: %v", err)
+	}
+	var report map[string]any
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("decode restore report: %v\n%s", err, raw)
+	}
+	report["_path"] = matches[0]
+	return report
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return raw
 }
 
 func seedCurrentState(t *testing.T, db *sql.DB, value string) {
