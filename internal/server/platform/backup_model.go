@@ -173,6 +173,12 @@ type BackupJobList struct {
 	PageSize int         `json:"page_size"`
 }
 
+type BackupDownload struct {
+	FilePath  string `json:"file_path"`
+	FileName  string `json:"file_name"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
 type RestoreJob struct {
 	ID               string                        `json:"id"`
 	JobType          RestoreJobType                `json:"job_type"`

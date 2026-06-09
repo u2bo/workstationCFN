@@ -1,0 +1,197 @@
+package platform
+
+import (
+	"database/sql"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"workstation-cfn/internal/server/httpapi"
+	"workstation-cfn/internal/server/shared"
+)
+
+type BackupHandlers struct {
+	Service       BackupService
+	AuditRecorder shared.AuditRecorder
+}
+
+func (h BackupHandlers) HandleOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	overview, err := h.Service.Overview(r.Context())
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, BackupOverviewResponse{Overview: overview})
+}
+
+func (h BackupHandlers) HandleBackups(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		page, pageSize := httpapi.PageParams(r, defaultBackupPageSize)
+		jobs, err := h.Service.List(r.Context(), int(page), int(pageSize))
+		if err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, BackupJobListResponse{Jobs: jobs})
+	case http.MethodPost:
+		actor := platformAuditActor(r)
+		job, err := h.Service.CreateManualBackup(r.Context(), firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+		if err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		if err := h.recordAudit(r, backupAuditEvent("create", job)); err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		httpapi.WriteJSONStatus(w, http.StatusCreated, BackupJobResponse{Job: job})
+	default:
+		writeInstallMethodNotAllowed(w)
+	}
+}
+
+func (h BackupHandlers) HandleBackupDetail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	id, err := backupIDFromRequestPath(r, "")
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	job, err := h.Service.Detail(r.Context(), id)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, BackupJobResponse{Job: job})
+}
+
+func (h BackupHandlers) HandleBackupDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	id, err := backupIDFromRequestPath(r, "/download")
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	job, err := h.Service.Detail(r.Context(), id)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	download, err := h.Service.Download(r.Context(), id)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, backupAuditEvent("download", job)); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": download.FileName}))
+	w.Header().Set("Content-Length", strconv.FormatInt(download.SizeBytes, 10))
+	http.ServeFile(w, r, download.FilePath)
+}
+
+func (h BackupHandlers) HandleBackupDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		writeInstallMethodNotAllowed(w)
+		return
+	}
+	id, err := backupIDFromRequestPath(r, "")
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	job, err := h.Service.Detail(r.Context(), id)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.Service.Delete(r.Context(), id); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	if err := h.recordAudit(r, backupAuditEvent("delete", job)); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h BackupHandlers) recordAudit(r *http.Request, event shared.AuditEvent) error {
+	if h.AuditRecorder == nil {
+		return nil
+	}
+	return h.AuditRecorder.RecordAudit(r.Context(), platformAuditActor(r), normalizePlatformAuditEvent(event))
+}
+
+func backupAuditEvent(action string, job BackupJob) shared.AuditEvent {
+	return shared.AuditEvent{
+		Module:     "platform_config",
+		Action:     action,
+		ObjectType: "backup",
+		ObjectID:   job.ID,
+		ObjectName: job.BackupFileName,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"status": job.Status,
+		},
+		Metadata: map[string]any{
+			"backup_file_name":  job.BackupFileName,
+			"backup_size_bytes": job.BackupSizeBytes,
+			"job_type":          job.JobType,
+		},
+	}
+}
+
+func backupIDFromRequestPath(r *http.Request, suffix string) (string, error) {
+	raw := strings.TrimPrefix(r.URL.Path, "/api/v1/platform/backups/")
+	if raw == r.URL.Path {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_BACKUP_ID", Message: "backup id is required"}
+	}
+	if suffix != "" {
+		if !strings.HasSuffix(raw, suffix) {
+			return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_BACKUP_ID", Message: "backup id is required"}
+		}
+		raw = strings.TrimSuffix(raw, suffix)
+	}
+	id, err := url.PathUnescape(strings.Trim(raw, "/"))
+	if err != nil {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_BACKUP_ID", Message: "backup id is invalid"}
+	}
+	if strings.TrimSpace(id) == "" || strings.Contains(id, "/") || strings.Contains(id, `\`) {
+		return "", httpapi.HTTPError{Status: http.StatusBadRequest, Code: "INVALID_BACKUP_ID", Message: "backup id is required"}
+	}
+	return id, nil
+}
+
+func writeBackupError(w http.ResponseWriter, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusNotFound, Code: "BACKUP_NOT_FOUND", Message: "backup not found"})
+		return
+	}
+	httpapi.WriteError(w, err)
+}
+
+func firstNonEmptyBackupActor(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
