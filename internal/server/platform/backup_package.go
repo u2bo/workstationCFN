@@ -2,6 +2,7 @@ package platform
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -32,8 +33,10 @@ type BackupPackageBuilder struct {
 }
 
 type BackupPackageLimits struct {
-	MaxUploadBytes int64
-	MaxFiles       int
+	MaxUploadBytes       int64
+	MaxFiles             int
+	MaxUncompressedBytes int64
+	MaxFileBytes         int64
 }
 
 type BuildBackupPackageRequest struct {
@@ -89,6 +92,9 @@ func (b BackupPackageBuilder) Build(ctx context.Context, req BuildBackupPackageR
 	}
 	if b.Limits.MaxFiles > 0 && len(sources)+2 > b.Limits.MaxFiles {
 		return BuildBackupPackageResult{}, fmt.Errorf("backup package file count %d exceeds limit %d", len(sources)+2, b.Limits.MaxFiles)
+	}
+	if err := enforceBackupPackageSourceSizeLimits(sources, b.Limits); err != nil {
+		return BuildBackupPackageResult{}, err
 	}
 	if err := os.MkdirAll(outputDir, 0o700); err != nil {
 		return BuildBackupPackageResult{}, fmt.Errorf("create backup output dir: %w", err)
@@ -179,6 +185,8 @@ func ValidateBackupPackage(ctx context.Context, packagePath string, extractDir s
 	addBackupValidationCheck(&report, "file_count_limit", BackupValidationCheckPassed, "")
 
 	entries := make(map[string]*zip.File, len(reader.File))
+	foldedEntries := make(map[string]string, len(reader.File))
+	var totalUncompressedBytes uint64
 	for _, entry := range reader.File {
 		if err := ctx.Err(); err != nil {
 			return report, err
@@ -187,19 +195,31 @@ func ValidateBackupPackage(ctx context.Context, packagePath string, extractDir s
 		if err != nil {
 			return failBackupPackageValidation(&report, "safe_paths", fmt.Sprintf("unsafe zip entry %q: %v", entry.Name, err))
 		}
+		if err := rejectReservedBackupPackagePathVariant(cleanName); err != nil {
+			return failBackupPackageValidation(&report, "safe_paths", err.Error())
+		}
+		foldedName := backupPackagePathKey(cleanName)
+		if previous, exists := foldedEntries[foldedName]; exists {
+			return failBackupPackageValidation(&report, "safe_paths", fmt.Sprintf("case-insensitive backup package path collision between %q and %q", previous, cleanName))
+		}
+		foldedEntries[foldedName] = cleanName
 		if _, exists := entries[cleanName]; exists {
 			return failBackupPackageValidation(&report, "safe_paths", fmt.Sprintf("duplicate zip entry %q", cleanName))
+		}
+		if err := enforceBackupZipEntryHeaderLimits(cleanName, entry, limits, &totalUncompressedBytes); err != nil {
+			return failBackupPackageValidation(&report, "uncompressed_size_limit", err.Error())
 		}
 		entries[cleanName] = entry
 	}
 	addBackupValidationCheck(&report, "safe_paths", BackupValidationCheckPassed, "")
+	addBackupValidationCheck(&report, "uncompressed_size_limit", BackupValidationCheckPassed, "")
 
 	manifestFile, ok := entries[backupManifestPath]
 	if !ok {
 		return failBackupPackageValidation(&report, "manifest", "backup package is missing manifest.json")
 	}
 	var manifest BackupManifest
-	if err := readJSONZipEntry(manifestFile, &manifest); err != nil {
+	if err := readJSONZipEntry(manifestFile, &manifest, limits); err != nil {
 		return failBackupPackageValidation(&report, "manifest", fmt.Sprintf("read manifest.json: %v", err))
 	}
 	report.Manifest = &manifest
@@ -221,15 +241,15 @@ func ValidateBackupPackage(ctx context.Context, packagePath string, extractDir s
 		return failBackupPackageValidation(&report, "checksums", "backup package is missing checksums.json")
 	}
 	var checksums BackupChecksums
-	if err := readJSONZipEntry(checksumsFile, &checksums); err != nil {
+	if err := readJSONZipEntry(checksumsFile, &checksums, limits); err != nil {
 		return failBackupPackageValidation(&report, "checksums", fmt.Sprintf("read checksums.json: %v", err))
 	}
-	if err := validateBackupChecksums(ctx, entries, checksums); err != nil {
+	if err := validateBackupChecksums(ctx, entries, checksums, limits); err != nil {
 		return failBackupPackageValidation(&report, "checksums", err.Error())
 	}
 	addBackupValidationCheck(&report, "checksums", BackupValidationCheckPassed, "")
 
-	if err := extractBackupZip(ctx, entries, extractDir); err != nil {
+	if err := extractBackupZip(ctx, entries, extractDir, limits); err != nil {
 		return failBackupPackageValidation(&report, "extract", err.Error())
 	}
 	addBackupValidationCheck(&report, "extract", BackupValidationCheckPassed, "")
@@ -261,12 +281,12 @@ func SnapshotSQLite(ctx context.Context, sqlDB *sql.DB, targetPath string) error
 
 func collectBackupPackageSources(databaseSnapshotPath string, files []BackupPackageFile) ([]backupPackageSource, error) {
 	sources := make([]backupPackageSource, 0, len(files)+1)
-	dbSource, err := backupPackageFileSource(databaseSnapshotPath, backupDatabasePackagePath)
+	dbSource, err := backupPackageFileSource(databaseSnapshotPath, backupDatabasePackagePath, true)
 	if err != nil {
 		return nil, fmt.Errorf("database snapshot: %w", err)
 	}
 	sources = append(sources, dbSource)
-	seen := map[string]struct{}{backupDatabasePackagePath: {}}
+	seen := map[string]string{backupPackagePathKey(backupDatabasePackagePath): backupDatabasePackagePath}
 
 	for _, item := range files {
 		if strings.TrimSpace(item.SourcePath) == "" {
@@ -289,7 +309,7 @@ func collectBackupPackageSources(databaseSnapshotPath string, files []BackupPack
 			}
 			continue
 		}
-		source, err := backupPackageFileSource(item.SourcePath, item.PackagePath)
+		source, err := backupPackageFileSource(item.SourcePath, item.PackagePath, false)
 		if err != nil {
 			return nil, err
 		}
@@ -327,7 +347,7 @@ func collectBackupPackageDirSources(sourceDir string, packageDir string) ([]back
 			return err
 		}
 		packagePath := path.Join(cleanPackageDir, filepath.ToSlash(relPath))
-		source, err := backupPackageFileSource(filePath, packagePath)
+		source, err := backupPackageFileSource(filePath, packagePath, false)
 		if err != nil {
 			return err
 		}
@@ -341,10 +361,20 @@ func collectBackupPackageDirSources(sourceDir string, packageDir string) ([]back
 	return sources, nil
 }
 
-func backupPackageFileSource(sourcePath string, packagePath string) (backupPackageSource, error) {
+func backupPackageFileSource(sourcePath string, packagePath string, allowReserved bool) (backupPackageSource, error) {
 	cleanPackagePath, err := cleanBackupPackagePath(packagePath)
 	if err != nil {
 		return backupPackageSource{}, fmt.Errorf("invalid backup package path %q: %w", packagePath, err)
+	}
+	if !allowReserved {
+		if canonical, reserved := canonicalReservedBackupPackagePath(cleanPackagePath); reserved {
+			return backupPackageSource{}, fmt.Errorf("backup package path %q collides with reserved path %q", cleanPackagePath, canonical)
+		}
+	}
+	if allowReserved {
+		if err := rejectReservedBackupPackagePathVariant(cleanPackagePath); err != nil {
+			return backupPackageSource{}, err
+		}
 	}
 	if cleanPackagePath == backupManifestPath || cleanPackagePath == backupChecksumsPath {
 		return backupPackageSource{}, fmt.Errorf("backup package path %q is reserved", cleanPackagePath)
@@ -363,11 +393,12 @@ func backupPackageFileSource(sourcePath string, packagePath string) (backupPacka
 	}, nil
 }
 
-func rememberBackupPackagePath(seen map[string]struct{}, packagePath string) error {
-	if _, exists := seen[packagePath]; exists {
-		return fmt.Errorf("duplicate backup package path %q", packagePath)
+func rememberBackupPackagePath(seen map[string]string, packagePath string) error {
+	key := backupPackagePathKey(packagePath)
+	if previous, exists := seen[key]; exists {
+		return fmt.Errorf("case-insensitive backup package path collision between %q and %q", previous, packagePath)
 	}
-	seen[packagePath] = struct{}{}
+	seen[key] = packagePath
 	return nil
 }
 
@@ -413,7 +444,80 @@ func writeFileZipEntry(zipWriter *zip.Writer, source backupPackageSource) (Check
 	}, nil
 }
 
-func validateBackupChecksums(ctx context.Context, entries map[string]*zip.File, checksums BackupChecksums) error {
+func enforceBackupPackageSourceSizeLimits(sources []backupPackageSource, limits BackupPackageLimits) error {
+	var totalBytes int64
+	for _, source := range sources {
+		sizeBytes := source.info.Size()
+		if limits.MaxFileBytes > 0 && sizeBytes > limits.MaxFileBytes {
+			return fmt.Errorf("backup package file %s uncompressed file size %d exceeds limit %d", source.packagePath, sizeBytes, limits.MaxFileBytes)
+		}
+		totalBytes += sizeBytes
+		if limits.MaxUncompressedBytes > 0 && totalBytes > limits.MaxUncompressedBytes {
+			return fmt.Errorf("backup package total uncompressed size %d exceeds limit %d", totalBytes, limits.MaxUncompressedBytes)
+		}
+	}
+	return nil
+}
+
+func enforceBackupZipEntryHeaderLimits(packagePath string, entry *zip.File, limits BackupPackageLimits, totalUncompressedBytes *uint64) error {
+	if entry.FileInfo().IsDir() {
+		return nil
+	}
+	uncompressedBytes := entry.UncompressedSize64
+	if limits.MaxFileBytes > 0 && uncompressedBytes > uint64(limits.MaxFileBytes) {
+		return fmt.Errorf("backup package file %s uncompressed file size %d exceeds limit %d", packagePath, uncompressedBytes, limits.MaxFileBytes)
+	}
+	if totalUncompressedBytes != nil {
+		if ^uint64(0)-*totalUncompressedBytes < uncompressedBytes {
+			return fmt.Errorf("backup package total uncompressed size exceeds uint64 range")
+		}
+		*totalUncompressedBytes += uncompressedBytes
+		if limits.MaxUncompressedBytes > 0 && *totalUncompressedBytes > uint64(limits.MaxUncompressedBytes) {
+			return fmt.Errorf("backup package total uncompressed size %d exceeds limit %d", *totalUncompressedBytes, limits.MaxUncompressedBytes)
+		}
+	}
+	return nil
+}
+
+func copyZipEntryWithLimits(dst io.Writer, src io.Reader, packagePath string, limits BackupPackageLimits, totalReadBytes *int64) (int64, error) {
+	buffer := make([]byte, 32*1024)
+	var fileBytes int64
+	for {
+		n, readErr := src.Read(buffer)
+		if n > 0 {
+			nextFileBytes := fileBytes + int64(n)
+			if limits.MaxFileBytes > 0 && nextFileBytes > limits.MaxFileBytes {
+				return fileBytes, fmt.Errorf("backup package file %s uncompressed file size exceeds limit %d", packagePath, limits.MaxFileBytes)
+			}
+			var nextTotalBytes int64
+			if totalReadBytes != nil {
+				nextTotalBytes = *totalReadBytes + int64(n)
+				if limits.MaxUncompressedBytes > 0 && nextTotalBytes > limits.MaxUncompressedBytes {
+					return fileBytes, fmt.Errorf("backup package total uncompressed size exceeds limit %d", limits.MaxUncompressedBytes)
+				}
+			}
+			written, writeErr := dst.Write(buffer[:n])
+			if writeErr != nil {
+				return fileBytes, fmt.Errorf("write zip entry %s: %w", packagePath, writeErr)
+			}
+			if written != n {
+				return fileBytes, fmt.Errorf("write zip entry %s: %w", packagePath, io.ErrShortWrite)
+			}
+			fileBytes = nextFileBytes
+			if totalReadBytes != nil {
+				*totalReadBytes = nextTotalBytes
+			}
+		}
+		if readErr == io.EOF {
+			return fileBytes, nil
+		}
+		if readErr != nil {
+			return fileBytes, fmt.Errorf("read zip entry %s: %w", packagePath, readErr)
+		}
+	}
+}
+
+func validateBackupChecksums(ctx context.Context, entries map[string]*zip.File, checksums BackupChecksums, limits BackupPackageLimits) error {
 	expected := make(map[string]ChecksumFile, len(checksums.Files))
 	for _, checksum := range checksums.Files {
 		cleanPath, err := cleanBackupPackagePath(checksum.Path)
@@ -436,6 +540,7 @@ func validateBackupChecksums(ctx context.Context, entries map[string]*zip.File, 
 			return fmt.Errorf("missing checksum for %s", packagePath)
 		}
 	}
+	var totalReadBytes int64
 	for packagePath, checksum := range expected {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -444,7 +549,7 @@ func validateBackupChecksums(ctx context.Context, entries map[string]*zip.File, 
 		if !ok {
 			return fmt.Errorf("checksum references missing file %s", packagePath)
 		}
-		actual, sizeBytes, err := checksumZipEntry(entry)
+		actual, sizeBytes, err := checksumZipEntry(entry, limits, &totalReadBytes)
 		if err != nil {
 			return err
 		}
@@ -458,7 +563,7 @@ func validateBackupChecksums(ctx context.Context, entries map[string]*zip.File, 
 	return nil
 }
 
-func checksumZipEntry(entry *zip.File) (string, int64, error) {
+func checksumZipEntry(entry *zip.File, limits BackupPackageLimits, totalReadBytes *int64) (string, int64, error) {
 	reader, err := entry.Open()
 	if err != nil {
 		return "", 0, fmt.Errorf("open zip entry %s: %w", entry.Name, err)
@@ -466,25 +571,42 @@ func checksumZipEntry(entry *zip.File) (string, int64, error) {
 	defer reader.Close()
 
 	hasher := sha256.New()
-	sizeBytes, err := io.Copy(hasher, reader)
+	sizeBytes, err := copyZipEntryWithLimits(hasher, reader, entry.Name, limits, totalReadBytes)
 	if err != nil {
-		return "", 0, fmt.Errorf("read zip entry %s: %w", entry.Name, err)
+		return "", 0, err
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), sizeBytes, nil
 }
 
-func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extractDir string) error {
+func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extractDir string, limits BackupPackageLimits) error {
 	if strings.TrimSpace(extractDir) == "" {
 		return errors.New("backup package extract dir is required")
 	}
-	if err := os.MkdirAll(extractDir, 0o700); err != nil {
-		return fmt.Errorf("create backup package extract dir: %w", err)
+	targetAbs, err := filepath.Abs(extractDir)
+	if err != nil {
+		return fmt.Errorf("resolve backup package extract dir: %w", err)
 	}
+	parentDir := filepath.Dir(targetAbs)
+	if err := os.MkdirAll(parentDir, 0o700); err != nil {
+		return fmt.Errorf("create backup package extract parent dir: %w", err)
+	}
+	stagingDir, err := os.MkdirTemp(parentDir, "."+filepath.Base(targetAbs)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create backup package extract staging dir: %w", err)
+	}
+	cleanupStaging := true
+	defer func() {
+		if cleanupStaging {
+			_ = os.RemoveAll(stagingDir)
+		}
+	}()
+
+	var totalExtractedBytes int64
 	for packagePath, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		targetPath, err := safeBackupExtractPath(extractDir, packagePath)
+		targetPath, err := safeBackupExtractPath(stagingDir, packagePath)
 		if err != nil {
 			return err
 		}
@@ -506,11 +628,11 @@ func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extract
 			_ = input.Close()
 			return fmt.Errorf("create extracted file %s: %w", packagePath, err)
 		}
-		_, copyErr := io.Copy(output, input)
+		_, copyErr := copyZipEntryWithLimits(output, input, packagePath, limits, &totalExtractedBytes)
 		closeInputErr := input.Close()
 		closeOutputErr := output.Close()
 		if copyErr != nil {
-			return fmt.Errorf("extract zip entry %s: %w", packagePath, copyErr)
+			return copyErr
 		}
 		if closeInputErr != nil {
 			return fmt.Errorf("close zip entry %s: %w", packagePath, closeInputErr)
@@ -519,16 +641,28 @@ func extractBackupZip(ctx context.Context, entries map[string]*zip.File, extract
 			return fmt.Errorf("close extracted file %s: %w", packagePath, closeOutputErr)
 		}
 	}
+	if err := os.RemoveAll(targetAbs); err != nil {
+		return fmt.Errorf("replace backup package extract dir: remove target: %w", err)
+	}
+	if err := os.Rename(stagingDir, targetAbs); err != nil {
+		return fmt.Errorf("replace backup package extract dir: publish staging: %w", err)
+	}
+	cleanupStaging = false
 	return nil
 }
 
-func readJSONZipEntry(entry *zip.File, value any) error {
+func readJSONZipEntry(entry *zip.File, value any, limits BackupPackageLimits) error {
 	reader, err := entry.Open()
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
-	decoder := json.NewDecoder(reader)
+	var buffer bytes.Buffer
+	var totalReadBytes int64
+	if _, err := copyZipEntryWithLimits(&buffer, reader, entry.Name, limits, &totalReadBytes); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(&buffer)
 	if err := decoder.Decode(value); err != nil {
 		return err
 	}
@@ -576,6 +710,31 @@ func safeBackupExtractPath(extractDir string, packagePath string) (string, error
 		return "", fmt.Errorf("zip entry %s escapes extract dir", packagePath)
 	}
 	return targetAbs, nil
+}
+
+func backupPackagePathKey(packagePath string) string {
+	return strings.ToLower(packagePath)
+}
+
+func canonicalReservedBackupPackagePath(packagePath string) (string, bool) {
+	switch backupPackagePathKey(packagePath) {
+	case backupPackagePathKey(backupManifestPath):
+		return backupManifestPath, true
+	case backupPackagePathKey(backupChecksumsPath):
+		return backupChecksumsPath, true
+	case backupPackagePathKey(backupDatabasePackagePath):
+		return backupDatabasePackagePath, true
+	default:
+		return "", false
+	}
+}
+
+func rejectReservedBackupPackagePathVariant(packagePath string) error {
+	canonical, reserved := canonicalReservedBackupPackagePath(packagePath)
+	if reserved && packagePath != canonical {
+		return fmt.Errorf("case-insensitive backup package path collision with reserved path %q: %q", canonical, packagePath)
+	}
+	return nil
 }
 
 func newBackupPackageValidationReport() BackupPackageValidationReport {

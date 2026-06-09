@@ -3,7 +3,9 @@ package platform
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -152,6 +154,46 @@ func TestBackupPackageValidationEnforcesPackageSizeLimit(t *testing.T) {
 	}
 }
 
+func TestBackupPackageValidationEnforcesUncompressedSizeLimit(t *testing.T) {
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		"database/workstation-cfn.db": []byte(strings.Repeat("a", 4096)),
+	})
+
+	report, err := ValidateBackupPackage(context.Background(), archive, t.TempDir(), BackupPackageLimits{
+		MaxUncompressedBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected uncompressed size limit error")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report, got %#v", report)
+	}
+	failure := strings.ToLower(report.FailureReason)
+	if !strings.Contains(failure, "uncompressed") || !strings.Contains(failure, "size") {
+		t.Fatalf("expected uncompressed size failure reason, got %q", report.FailureReason)
+	}
+}
+
+func TestBackupPackageValidationEnforcesUncompressedFileSizeLimit(t *testing.T) {
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		"database/workstation-cfn.db": []byte(strings.Repeat("a", 2048)),
+	})
+
+	report, err := ValidateBackupPackage(context.Background(), archive, t.TempDir(), BackupPackageLimits{
+		MaxFileBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected file size limit error")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report, got %#v", report)
+	}
+	failure := strings.ToLower(report.FailureReason)
+	if !strings.Contains(failure, "file") || !strings.Contains(failure, "size") {
+		t.Fatalf("expected file size failure reason, got %q", report.FailureReason)
+	}
+}
+
 func TestBackupPackageValidationRequiresManifest(t *testing.T) {
 	archive := createZipWithEntries(t, map[string][]byte{
 		"database/workstation-cfn.db": []byte("db"),
@@ -227,6 +269,56 @@ func TestBackupPackageValidationRejectsUnsafeChecksumPath(t *testing.T) {
 	}
 }
 
+func TestBackupPackageValidationRejectsCaseInsensitivePathCollision(t *testing.T) {
+	archive := createValidBackupZipWithPayload(t, map[string][]byte{
+		"database/workstation-cfn.db": []byte("db"),
+		"DATABASE/workstation-cfn.db": []byte("case collision"),
+	})
+
+	report, err := ValidateBackupPackage(context.Background(), archive, t.TempDir(), BackupPackageLimits{})
+	if err == nil {
+		t.Fatal("expected case-insensitive path collision error")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report, got %#v", report)
+	}
+	if !strings.Contains(strings.ToLower(report.FailureReason), "collision") {
+		t.Fatalf("expected collision failure reason, got %q", report.FailureReason)
+	}
+}
+
+func TestBackupPackageBuildRejectsCaseInsensitivePackagePathCollision(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	output := filepath.Join(root, "out")
+	mustMkdir(t, source)
+	mustMkdir(t, output)
+
+	dbPath := writeFile(t, source, "snapshot.db", []byte("sqlite snapshot"))
+	configPath := writeFile(t, source, filepath.Join("config", "app.json"), []byte("{}"))
+	configUpperPath := writeFile(t, source, filepath.Join("config", "app-upper.json"), []byte("{}"))
+
+	_, err := (BackupPackageBuilder{}).Build(context.Background(), BuildBackupPackageRequest{
+		Manifest: BackupManifest{
+			FormatVersion: BackupFormatVersion,
+			BackupID:      "backup-1",
+		},
+		DatabaseSnapshotPath: dbPath,
+		OutputDir:            output,
+		OutputFileName:       "backup.wsbak",
+		Files: []BackupPackageFile{
+			{SourcePath: configPath, PackagePath: "config/app.json"},
+			{SourcePath: configUpperPath, PackagePath: "CONFIG/app.json"},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected case-insensitive package path collision error")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "collision") {
+		t.Fatalf("expected collision error, got %v", err)
+	}
+}
+
 func TestBackupPackageValidationEnforcesFileCountLimit(t *testing.T) {
 	archive := buildMinimalPackage(t, BackupManifest{
 		FormatVersion: BackupFormatVersion,
@@ -238,6 +330,33 @@ func TestBackupPackageValidationEnforcesFileCountLimit(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected file count limit error")
+	}
+}
+
+func TestBackupPackageValidationCleansStagingOnExtractFailure(t *testing.T) {
+	archive := createZipWithEntries(t, map[string][]byte{
+		"a-good.txt":            []byte("good"),
+		"b-conflict":            []byte("file"),
+		"b-conflict/child.txt":  []byte("child"),
+		"c-another-good.txt":    []byte("another"),
+		"d-final-good-file.txt": []byte("final"),
+	})
+	reader, entries := openZipEntriesForTest(t, archive)
+	defer reader.Close()
+
+	extractDir := filepath.Join(t.TempDir(), "extract")
+	err := extractBackupZip(context.Background(), entries, extractDir, BackupPackageLimits{})
+	if err == nil {
+		t.Fatal("expected extract failure")
+	}
+	if pathExists(filepath.Join(extractDir, "a-good.txt")) ||
+		pathExists(filepath.Join(extractDir, "b-conflict")) ||
+		pathExists(filepath.Join(extractDir, "c-another-good.txt")) ||
+		pathExists(filepath.Join(extractDir, "d-final-good-file.txt")) {
+		t.Fatalf("expected failed extract to leave no files in %s", extractDir)
+	}
+	if entries, readErr := os.ReadDir(extractDir); readErr == nil && len(entries) > 0 {
+		t.Fatalf("expected empty extract dir after failure, got %d entries", len(entries))
 	}
 }
 
@@ -343,6 +462,41 @@ func createZipWithEntry(t *testing.T, name string, data []byte) string {
 	return createZipWithEntries(t, map[string][]byte{name: data})
 }
 
+func createValidBackupZipWithPayload(t *testing.T, payload map[string][]byte) string {
+	t.Helper()
+	entries := make(map[string][]byte, len(payload)+2)
+	for name, data := range payload {
+		entries[name] = data
+	}
+	manifestBytes, err := json.Marshal(BackupManifest{
+		FormatVersion: BackupFormatVersion,
+		BackupID:      "backup-1",
+	})
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	checksumsBytes, err := json.Marshal(checksumsForZipPayload(payload))
+	if err != nil {
+		t.Fatalf("marshal checksums: %v", err)
+	}
+	entries["manifest.json"] = manifestBytes
+	entries["checksums.json"] = checksumsBytes
+	return createZipWithEntries(t, entries)
+}
+
+func checksumsForZipPayload(payload map[string][]byte) BackupChecksums {
+	checksums := BackupChecksums{Files: make([]ChecksumFile, 0, len(payload))}
+	for name, data := range payload {
+		sum := sha256.Sum256(data)
+		checksums.Files = append(checksums.Files, ChecksumFile{
+			Path:      name,
+			SHA256:    hex.EncodeToString(sum[:]),
+			SizeBytes: int64(len(data)),
+		})
+	}
+	return checksums
+}
+
 func createZipWithEntries(t *testing.T, entries map[string][]byte) string {
 	t.Helper()
 	archive := filepath.Join(t.TempDir(), "backup.wsbak")
@@ -364,6 +518,19 @@ func createZipWithEntries(t *testing.T, entries map[string][]byte) string {
 		}
 	}
 	return archive
+}
+
+func openZipEntriesForTest(t *testing.T, archive string) (*zip.ReadCloser, map[string]*zip.File) {
+	t.Helper()
+	reader, err := zip.OpenReader(archive)
+	if err != nil {
+		t.Fatalf("open archive: %v", err)
+	}
+	entries := make(map[string]*zip.File, len(reader.File))
+	for _, file := range reader.File {
+		entries[file.Name] = file
+	}
+	return reader, entries
 }
 
 func mutateZipEntry(t *testing.T, archive string, entryName string, data []byte) {
@@ -459,4 +626,9 @@ func mustMkdir(t *testing.T, path string) {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		t.Fatalf("create dir %s: %v", path, err)
 	}
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
