@@ -50,6 +50,23 @@ test("resource collection phase 2 migration declares hardware topology schema", 
   assert.match(migration, /pci_bus_id/);
 });
 
+test("operation audit migration declares audit schema", () => {
+  const migrationPath = path.join(root, "migrations", "0020_operation_audit.sql");
+  assert.equal(fs.existsSync(migrationPath), true, "operation audit migration should exist");
+
+  const migration = read("migrations/0020_operation_audit.sql");
+  assert.match(migration, /audit_events/);
+  assert.match(migration, /client_type/);
+  assert.match(migration, /change_summary_json/);
+  assert.match(migration, /idx_audit_events_actor_time/);
+  assert.match(migration, /idx_audit_events_client_time/);
+
+  const sqlc = read("sqlc.yaml");
+  assert.match(sqlc, /0019_resource_collection_phase2\.sql/);
+  assert.match(sqlc, /0020_operation_audit\.sql/);
+}
+);
+
 test("release packaging copies final frontend build and root migrations", () => {
   const source = read("scripts/package-release.ps1");
   assert.match(source, /frontend\\build|frontend\/build/);

@@ -17,16 +17,16 @@ type Accelerator struct {
 	DeviceIndex      sql.NullInt64  `db:"device_index" json:"device_index"`
 	Uuid             sql.NullString `db:"uuid" json:"uuid"`
 	MemoryTotalBytes sql.NullInt64  `db:"memory_total_bytes" json:"memory_total_bytes"`
+	DriverVersion    sql.NullString `db:"driver_version" json:"driver_version"`
+	RuntimeVersion   sql.NullString `db:"runtime_version" json:"runtime_version"`
+	CreatedAt        int64          `db:"created_at" json:"created_at"`
+	UpdatedAt        int64          `db:"updated_at" json:"updated_at"`
 	PciBusID         sql.NullString `db:"pci_bus_id" json:"pci_bus_id"`
 	NumaNode         sql.NullInt64  `db:"numa_node" json:"numa_node"`
 	VbiosVersion     sql.NullString `db:"vbios_version" json:"vbios_version"`
 	ComputeMode      sql.NullString `db:"compute_mode" json:"compute_mode"`
 	MigMode          sql.NullString `db:"mig_mode" json:"mig_mode"`
 	TopologyJson     string         `db:"topology_json" json:"topology_json"`
-	DriverVersion    sql.NullString `db:"driver_version" json:"driver_version"`
-	RuntimeVersion   sql.NullString `db:"runtime_version" json:"runtime_version"`
-	CreatedAt        int64          `db:"created_at" json:"created_at"`
-	UpdatedAt        int64          `db:"updated_at" json:"updated_at"`
 }
 
 type AcceleratorMetric struct {
@@ -37,11 +37,11 @@ type AcceleratorMetric struct {
 	MemoryUsedBytes    sql.NullInt64   `db:"memory_used_bytes" json:"memory_used_bytes"`
 	TemperatureCelsius sql.NullFloat64 `db:"temperature_celsius" json:"temperature_celsius"`
 	PowerWatts         sql.NullFloat64 `db:"power_watts" json:"power_watts"`
+	CollectedAt        int64           `db:"collected_at" json:"collected_at"`
+	CreatedAt          int64           `db:"created_at" json:"created_at"`
 	FanSpeedPercent    sql.NullFloat64 `db:"fan_speed_percent" json:"fan_speed_percent"`
 	PowerLimitWatts    sql.NullFloat64 `db:"power_limit_watts" json:"power_limit_watts"`
 	EnergyJoules       sql.NullFloat64 `db:"energy_joules" json:"energy_joules"`
-	CollectedAt        int64           `db:"collected_at" json:"collected_at"`
-	CreatedAt          int64           `db:"created_at" json:"created_at"`
 }
 
 type AgentInstallReport struct {
@@ -97,6 +97,30 @@ type Alert struct {
 	PayloadJson     string         `db:"payload_json" json:"payload_json"`
 	CreatedAt       int64          `db:"created_at" json:"created_at"`
 	UpdatedAt       int64          `db:"updated_at" json:"updated_at"`
+}
+
+type AuditEvent struct {
+	ID                string         `db:"id" json:"id"`
+	EventTime         int64          `db:"event_time" json:"event_time"`
+	RequestID         sql.NullString `db:"request_id" json:"request_id"`
+	ActorUserID       sql.NullString `db:"actor_user_id" json:"actor_user_id"`
+	ActorUsername     sql.NullString `db:"actor_username" json:"actor_username"`
+	ActorDisplayName  sql.NullString `db:"actor_display_name" json:"actor_display_name"`
+	ActorRoleCode     sql.NullString `db:"actor_role_code" json:"actor_role_code"`
+	ClientType        string         `db:"client_type" json:"client_type"`
+	ClientName        string         `db:"client_name" json:"client_name"`
+	UserAgent         sql.NullString `db:"user_agent" json:"user_agent"`
+	IpAddress         sql.NullString `db:"ip_address" json:"ip_address"`
+	Module            string         `db:"module" json:"module"`
+	Action            string         `db:"action" json:"action"`
+	ObjectType        string         `db:"object_type" json:"object_type"`
+	ObjectID          sql.NullString `db:"object_id" json:"object_id"`
+	ObjectName        sql.NullString `db:"object_name" json:"object_name"`
+	Result            string         `db:"result" json:"result"`
+	FailureReason     sql.NullString `db:"failure_reason" json:"failure_reason"`
+	ChangeSummaryJson string         `db:"change_summary_json" json:"change_summary_json"`
+	MetadataJson      string         `db:"metadata_json" json:"metadata_json"`
+	CreatedAt         int64          `db:"created_at" json:"created_at"`
 }
 
 type ComputePool struct {
@@ -323,6 +347,21 @@ type Node struct {
 	NodeRole        string         `db:"node_role" json:"node_role"`
 }
 
+type NodeDeviceLink struct {
+	ID            string        `db:"id" json:"id"`
+	NodeID        string        `db:"node_id" json:"node_id"`
+	SourceType    string        `db:"source_type" json:"source_type"`
+	SourceID      string        `db:"source_id" json:"source_id"`
+	TargetType    string        `db:"target_type" json:"target_type"`
+	TargetID      string        `db:"target_id" json:"target_id"`
+	RelationType  string        `db:"relation_type" json:"relation_type"`
+	DistanceScore sql.NullInt64 `db:"distance_score" json:"distance_score"`
+	Status        string        `db:"status" json:"status"`
+	EvidenceJson  string        `db:"evidence_json" json:"evidence_json"`
+	CollectedAt   int64         `db:"collected_at" json:"collected_at"`
+	UpdatedAt     int64         `db:"updated_at" json:"updated_at"`
+}
+
 type NodeDiagnostic struct {
 	ID        string         `db:"id" json:"id"`
 	NodeID    string         `db:"node_id" json:"node_id"`
@@ -359,6 +398,17 @@ type NodeDiscoveryCandidate struct {
 	EvidenceJson       string         `db:"evidence_json" json:"evidence_json"`
 }
 
+type NodeHardwareTopologySnapshot struct {
+	ID               string         `db:"id" json:"id"`
+	NodeID           string         `db:"node_id" json:"node_id"`
+	Status           string         `db:"status" json:"status"`
+	SummaryJson      string         `db:"summary_json" json:"summary_json"`
+	RawJson          string         `db:"raw_json" json:"raw_json"`
+	CollectorVersion sql.NullString `db:"collector_version" json:"collector_version"`
+	CollectedAt      int64          `db:"collected_at" json:"collected_at"`
+	CreatedAt        int64          `db:"created_at" json:"created_at"`
+}
+
 type NodeHeartbeat struct {
 	ID           string         `db:"id" json:"id"`
 	NodeID       string         `db:"node_id" json:"node_id"`
@@ -381,6 +431,27 @@ type NodeMetric struct {
 	NetworkTxBytes   sql.NullInt64   `db:"network_tx_bytes" json:"network_tx_bytes"`
 	CollectedAt      int64           `db:"collected_at" json:"collected_at"`
 	CreatedAt        int64           `db:"created_at" json:"created_at"`
+}
+
+type NodeNetworkInterface struct {
+	ID               string         `db:"id" json:"id"`
+	NodeID           string         `db:"node_id" json:"node_id"`
+	Name             string         `db:"name" json:"name"`
+	MacAddress       sql.NullString `db:"mac_address" json:"mac_address"`
+	IpsJson          string         `db:"ips_json" json:"ips_json"`
+	Status           string         `db:"status" json:"status"`
+	SpeedMbps        sql.NullInt64  `db:"speed_mbps" json:"speed_mbps"`
+	Duplex           sql.NullString `db:"duplex" json:"duplex"`
+	Mtu              sql.NullInt64  `db:"mtu" json:"mtu"`
+	Driver           sql.NullString `db:"driver" json:"driver"`
+	PciBusID         sql.NullString `db:"pci_bus_id" json:"pci_bus_id"`
+	NumaNode         sql.NullInt64  `db:"numa_node" json:"numa_node"`
+	RxBytes          sql.NullInt64  `db:"rx_bytes" json:"rx_bytes"`
+	TxBytes          sql.NullInt64  `db:"tx_bytes" json:"tx_bytes"`
+	RdmaCapable      int64          `db:"rdma_capable" json:"rdma_capable"`
+	CapabilitiesJson string         `db:"capabilities_json" json:"capabilities_json"`
+	CollectedAt      int64          `db:"collected_at" json:"collected_at"`
+	UpdatedAt        int64          `db:"updated_at" json:"updated_at"`
 }
 
 type PlatformInstallation struct {

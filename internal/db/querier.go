@@ -18,6 +18,7 @@ type Querier interface {
 	CountActiveComputeTasks(ctx context.Context) (int64, error)
 	CountActiveComputeTasksByNode(ctx context.Context, nodeID sql.NullString) (int64, error)
 	CountActiveComputeTasksByQueue(ctx context.Context, queueID sql.NullString) (int64, error)
+	CountAuditEvents(ctx context.Context) (int64, error)
 	CountComputePoolNodes(ctx context.Context, poolID string) (int64, error)
 	CountComputeTaskRuns(ctx context.Context, taskID string) (int64, error)
 	CountComputeTasks(ctx context.Context) (int64, error)
@@ -27,6 +28,7 @@ type Querier interface {
 	CountQueuedComputeTasksByUserScope(ctx context.Context, arg CountQueuedComputeTasksByUserScopeParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CountUsersByRoleIDAndStatus(ctx context.Context, arg CountUsersByRoleIDAndStatusParams) (int64, error)
+	CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) error
 	CreateComputePool(ctx context.Context, arg CreateComputePoolParams) error
 	CreateComputeQueue(ctx context.Context, arg CreateComputeQueueParams) error
 	CreateComputeQuotaPolicy(ctx context.Context, arg CreateComputeQuotaPolicyParams) error
@@ -42,6 +44,7 @@ type Querier interface {
 	DeleteNode(ctx context.Context, id string) error
 	DeleteRolePermissions(ctx context.Context, roleID string) error
 	GetActiveComputeTaskReservation(ctx context.Context, taskID string) (ComputeTaskReservation, error)
+	GetAuditEvent(ctx context.Context, id string) (AuditEvent, error)
 	GetComputePool(ctx context.Context, id string) (GetComputePoolRow, error)
 	GetComputePoolForNode(ctx context.Context, nodeID string) (GetComputePoolForNodeRow, error)
 	GetComputeQueue(ctx context.Context, id string) (ComputeQueue, error)
@@ -95,6 +98,7 @@ type Querier interface {
 	ListQueuedComputeTasks(ctx context.Context, arg ListQueuedComputeTasksParams) ([]ComputeTask, error)
 	ListQueuedComputeTasksForQueue(ctx context.Context, arg ListQueuedComputeTasksForQueueParams) ([]ComputeTask, error)
 	ListQuotaBlockedComputeTasks(ctx context.Context, arg ListQuotaBlockedComputeTasksParams) ([]ComputeTask, error)
+	ListRecentAuditEvents(ctx context.Context, arg ListRecentAuditEventsParams) ([]AuditEvent, error)
 	ListRecentReleasedComputeReservations(ctx context.Context, limit int64) ([]ComputeTaskReservation, error)
 	ListRefreshableComputeTasks(ctx context.Context, arg ListRefreshableComputeTasksParams) ([]ComputeTask, error)
 	ListRolePermissions(ctx context.Context, roleID string) ([]RolePermission, error)
