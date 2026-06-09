@@ -22,6 +22,14 @@ type BackupService struct {
 }
 
 func (s BackupService) CreateManualBackup(ctx context.Context, actorID string) (BackupJob, error) {
+	return s.createBackup(ctx, BackupJobManual, actorID)
+}
+
+func (s BackupService) CreateScheduledBackup(ctx context.Context) (BackupJob, error) {
+	return s.createBackup(ctx, BackupJobScheduled, backupSchedulerActor)
+}
+
+func (s BackupService) createBackup(ctx context.Context, jobType BackupJobType, actorID string) (BackupJob, error) {
 	id, err := s.newID("backup")
 	if err != nil {
 		return BackupJob{}, err
@@ -34,7 +42,7 @@ func (s BackupService) CreateManualBackup(ctx context.Context, actorID string) (
 	startedAt := s.now(ctx)
 	job := BackupJob{
 		ID:              id,
-		JobType:         BackupJobManual,
+		JobType:         jobType,
 		Status:          JobRunning,
 		BackupScope:     []string{"database"},
 		StartedAtMillis: &startedAt,
@@ -65,7 +73,7 @@ func (s BackupService) CreateManualBackup(ctx context.Context, actorID string) (
 		return s.markBackupJobFailed(ctx, job, fmt.Errorf("snapshot sqlite database: %w", err))
 	}
 
-	manifest, err := s.backupManifest(job.ID, startedAt)
+	manifest, err := s.backupManifest(job.ID, job.JobType, startedAt)
 	if err != nil {
 		return s.markBackupJobFailed(ctx, job, err)
 	}
@@ -250,7 +258,7 @@ func (s BackupService) snapshot(ctx context.Context, targetPath string) error {
 	return SnapshotSQLite(ctx, s.SQLDB, targetPath)
 }
 
-func (s BackupService) backupManifest(id string, createdAtMillis int64) (BackupManifest, error) {
+func (s BackupService) backupManifest(id string, jobType BackupJobType, createdAtMillis int64) (BackupManifest, error) {
 	hostname, err := os.Hostname()
 	if err != nil {
 		return BackupManifest{}, fmt.Errorf("read source hostname: %w", err)
@@ -258,7 +266,7 @@ func (s BackupService) backupManifest(id string, createdAtMillis int64) (BackupM
 	return BackupManifest{
 		FormatVersion:       BackupFormatVersion,
 		BackupID:            id,
-		BackupType:          string(BackupJobManual),
+		BackupType:          string(jobType),
 		CreatedAt:           time.UnixMilli(createdAtMillis).UTC().Format(time.RFC3339),
 		SourceHostname:      hostname,
 		SourcePublicBaseURL: s.Env.PublicBaseURL,

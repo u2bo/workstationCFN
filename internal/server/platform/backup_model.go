@@ -2,8 +2,6 @@ package platform
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 )
 
 const (
@@ -73,73 +71,6 @@ type BackupPolicy struct {
 	CreatedAtMillis      int64  `json:"created_at"`
 	UpdatedAtMillis      int64  `json:"updated_at"`
 	UpdatedBy            string `json:"updated_by"`
-}
-
-func (p BackupPolicy) Validate() error {
-	fieldErrors := make([]FieldError, 0)
-	switch p.ScheduleType {
-	case "daily", "weekly":
-	default:
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "schedule_type",
-			Code:    "invalid",
-			Message: "schedule_type must be daily or weekly",
-		})
-	}
-	if !validScheduleTime(p.ScheduleTime) {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "schedule_time",
-			Code:    "invalid",
-			Message: "schedule_time must be a valid HH:mm value",
-		})
-	}
-	if p.ScheduleWeekday < 1 || p.ScheduleWeekday > 7 {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "schedule_weekday",
-			Code:    "invalid",
-			Message: "schedule_weekday must be between 1 and 7",
-		})
-	}
-	if p.RetentionCount < 1 || p.RetentionCount > 10000 {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "retention_count",
-			Code:    "invalid",
-			Message: "retention_count must be between 1 and 10000",
-		})
-	}
-	if p.RetentionDays < 1 || p.RetentionDays > 36500 {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "retention_days",
-			Code:    "invalid",
-			Message: "retention_days must be between 1 and 36500",
-		})
-	}
-	if strings.TrimSpace(p.BackupDir) == "" {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "backup_dir",
-			Code:    "required",
-			Message: "backup_dir is required",
-		})
-	}
-	if p.CapacityWarningBytes <= 0 || p.CapacityWarningBytes > 1<<60 {
-		fieldErrors = append(fieldErrors, FieldError{
-			Field:   "capacity_warning_bytes",
-			Code:    "invalid",
-			Message: "capacity_warning_bytes must be positive and below 1 EiB",
-		})
-	}
-	if len(fieldErrors) > 0 {
-		return BackupPolicyValidationError{Fields: fieldErrors}
-	}
-	return nil
-}
-
-type BackupPolicyValidationError struct {
-	Fields []FieldError
-}
-
-func (e BackupPolicyValidationError) Error() string {
-	return "backup policy validation failed"
 }
 
 type BackupOverview struct {
@@ -286,28 +217,6 @@ func defaultBackupPolicy(nowMillis int64) BackupPolicy {
 		CreatedAtMillis:      nowMillis,
 		UpdatedAtMillis:      nowMillis,
 	}
-}
-
-func validScheduleTime(value string) bool {
-	if len(value) != len("HH:mm") || value[2] != ':' {
-		return false
-	}
-	hour, err := strconv.Atoi(value[:2])
-	if err != nil {
-		return false
-	}
-	minute, err := strconv.Atoi(value[3:])
-	if err != nil {
-		return false
-	}
-	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
-}
-
-func backupPolicyID(id string) string {
-	if strings.TrimSpace(id) == "" {
-		return DefaultBackupPolicyID
-	}
-	return id
 }
 
 func jsonDecodeError(field string, id string, err error) error {

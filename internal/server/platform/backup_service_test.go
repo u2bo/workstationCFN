@@ -348,6 +348,9 @@ func TestBackupServiceOverviewReturnsRecentBackupAndPolicyState(t *testing.T) {
 	policy := validBackupPolicyForTest()
 	policy.Enabled = true
 	policy.BackupDir = filepath.Join(t.TempDir(), "backups")
+	if err := os.MkdirAll(policy.BackupDir, 0o700); err != nil {
+		t.Fatalf("create backup policy dir: %v", err)
+	}
 	if err := store.UpsertPolicy(ctx, policy); err != nil {
 		t.Fatalf("upsert policy: %v", err)
 	}
@@ -426,6 +429,9 @@ func writeBackupServiceTestFile(t *testing.T, root string, name string, data []b
 func configureBackupServicePolicy(t *testing.T, ctx context.Context, store BackupStore) string {
 	t.Helper()
 	backupDir := filepath.Join(t.TempDir(), "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatalf("create backup policy dir: %v", err)
+	}
 	policy := validBackupPolicyForTest()
 	policy.BackupDir = backupDir
 	if err := store.UpsertPolicy(ctx, policy); err != nil {

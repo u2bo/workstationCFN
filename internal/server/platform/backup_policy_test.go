@@ -1,0 +1,442 @@
+package platform
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"workstation-cfn/internal/server/shared"
+)
+
+func TestBackupPolicyValidationRejectsInvalidScheduleTime(t *testing.T) {
+	policy := backupPolicyForPolicyTest(t)
+	policy.ScheduleTime = "24:00"
+
+	err := policy.Validate()
+
+	assertBackupPolicyFieldError(t, err, "schedule_time")
+}
+
+func TestBackupPolicyValidationWeeklyRequiresWeekdayOneThroughSeven(t *testing.T) {
+	for _, weekday := range []int64{0, 8} {
+		t.Run("weekday_"+string(rune('0'+weekday)), func(t *testing.T) {
+			policy := backupPolicyForPolicyTest(t)
+			policy.ScheduleType = "weekly"
+			policy.ScheduleWeekday = weekday
+
+			err := policy.Validate()
+
+			assertBackupPolicyFieldError(t, err, "schedule_weekday")
+		})
+	}
+}
+
+func TestBackupPolicyValidationRetentionCountMinimum(t *testing.T) {
+	policy := backupPolicyForPolicyTest(t)
+	policy.RetentionCount = 0
+
+	err := policy.Validate()
+
+	assertBackupPolicyFieldError(t, err, "retention_count")
+}
+
+func TestBackupPolicyValidationAllowsZeroCapacityWarningBytes(t *testing.T) {
+	policy := backupPolicyForPolicyTest(t)
+	policy.CapacityWarningBytes = 0
+
+	if err := policy.Validate(); err != nil {
+		t.Fatalf("expected zero capacity warning bytes to be valid, got %v", err)
+	}
+}
+
+func TestBackupPolicyValidationRejectsUncleanBackupDir(t *testing.T) {
+	root := t.TempDir()
+	policy := backupPolicyForPolicyTest(t)
+	policy.BackupDir = filepath.Join(root, "backups", "..", "backups")
+
+	err := policy.Validate()
+
+	assertBackupPolicyFieldError(t, err, "backup_dir")
+}
+
+func TestBackupPolicyRetentionCleanupDeletesOnlyOldSucceededBackups(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := t.TempDir()
+	policy := backupPolicyForPolicyTest(t)
+	policy.BackupDir = backupDir
+	policy.RetentionCount = 2
+	policy.RetentionDays = 365
+	if err := store.UpsertPolicy(ctx, policy); err != nil {
+		t.Fatalf("upsert policy: %v", err)
+	}
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(millisForPolicyDate(2026, time.June, 9, 10, 0))}
+
+	oldest := createBackupPolicyJob(t, ctx, store, backupDir, "backup_oldest", BackupJobManual, JobSucceeded, millisForPolicyDate(2026, time.June, 1, 2, 0))
+	middle := createBackupPolicyJob(t, ctx, store, backupDir, "backup_middle", BackupJobScheduled, JobSucceeded, millisForPolicyDate(2026, time.June, 2, 2, 0))
+	newest := createBackupPolicyJob(t, ctx, store, backupDir, "backup_newest", BackupJobPreRestoreSnapshot, JobSucceeded, millisForPolicyDate(2026, time.June, 3, 2, 0))
+	failed := createBackupPolicyJob(t, ctx, store, backupDir, "backup_failed", BackupJobManual, JobFailed, millisForPolicyDate(2026, time.May, 1, 2, 0))
+	running := createBackupPolicyJob(t, ctx, store, backupDir, "backup_running", BackupJobManual, JobRunning, millisForPolicyDate(2026, time.May, 2, 2, 0))
+
+	result, err := service.CleanupRetention(ctx, policy)
+	if err != nil {
+		t.Fatalf("cleanup retention: %v", err)
+	}
+
+	if len(result.DeletedBackupIDs) != 1 || result.DeletedBackupIDs[0] != oldest.ID {
+		t.Fatalf("expected only oldest succeeded backup deleted, got %+v", result.DeletedBackupIDs)
+	}
+	assertBackupPolicyJobDeleted(t, ctx, store, oldest)
+	assertBackupPolicyJobKept(t, ctx, store, middle)
+	assertBackupPolicyJobKept(t, ctx, store, newest)
+	assertBackupPolicyJobKept(t, ctx, store, failed)
+	assertBackupPolicyJobKept(t, ctx, store, running)
+}
+
+func TestBackupPolicyRetentionCleanupDeletesSucceededBackupsOlderThanRetentionDays(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := t.TempDir()
+	policy := backupPolicyForPolicyTest(t)
+	policy.BackupDir = backupDir
+	policy.RetentionCount = 10
+	policy.RetentionDays = 7
+	if err := store.UpsertPolicy(ctx, policy); err != nil {
+		t.Fatalf("upsert policy: %v", err)
+	}
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(millisForPolicyDate(2026, time.June, 9, 2, 0))}
+
+	oldSucceeded := createBackupPolicyJob(t, ctx, store, backupDir, "backup_old_succeeded", BackupJobManual, JobSucceeded, millisForPolicyDate(2026, time.May, 20, 2, 0))
+	recentSucceeded := createBackupPolicyJob(t, ctx, store, backupDir, "backup_recent_succeeded", BackupJobManual, JobSucceeded, millisForPolicyDate(2026, time.June, 5, 2, 0))
+	oldFailed := createBackupPolicyJob(t, ctx, store, backupDir, "backup_old_failed", BackupJobScheduled, JobFailed, millisForPolicyDate(2026, time.May, 19, 2, 0))
+
+	result, err := service.CleanupRetention(ctx, policy)
+	if err != nil {
+		t.Fatalf("cleanup retention: %v", err)
+	}
+
+	if len(result.DeletedBackupIDs) != 1 || result.DeletedBackupIDs[0] != oldSucceeded.ID {
+		t.Fatalf("expected only old succeeded backup deleted, got %+v", result.DeletedBackupIDs)
+	}
+	assertBackupPolicyJobDeleted(t, ctx, store, oldSucceeded)
+	assertBackupPolicyJobKept(t, ctx, store, recentSucceeded)
+	assertBackupPolicyJobKept(t, ctx, store, oldFailed)
+}
+
+func TestBackupSchedulerDoesNotRunWhileMaintenanceLockIsHeld(t *testing.T) {
+	ctx := context.Background()
+	env := newBackupSchedulerPolicyTest(t, "backup_locked", time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local))
+	env.scheduler.Locker = backupPolicyTestLocker{held: true}
+
+	if err := env.scheduler.RunDueOnce(ctx); err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	assertBackupSchedulerNoJobs(t, ctx, env.store)
+}
+
+func TestBackupSchedulerSkipsDisabledPolicy(t *testing.T) {
+	ctx := context.Background()
+	env := newBackupSchedulerPolicyTest(t, "backup_disabled", time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local))
+	env.policy.Enabled = false
+	if err := env.store.UpsertPolicy(ctx, env.policy); err != nil {
+		t.Fatalf("upsert disabled policy: %v", err)
+	}
+
+	if err := env.scheduler.RunDueOnce(ctx); err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	assertBackupSchedulerNoJobs(t, ctx, env.store)
+}
+
+func TestBackupSchedulerRunsScheduledBackupAndRetentionCleanupWhenDue(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local)
+	env := newBackupSchedulerPolicyTest(t, "backup_scheduled_due", now)
+	env.policy.RetentionCount = 1
+	if err := env.store.UpsertPolicy(ctx, env.policy); err != nil {
+		t.Fatalf("upsert policy: %v", err)
+	}
+	old := createBackupPolicyJob(t, ctx, env.store, env.policy.BackupDir, "backup_old_for_scheduler", BackupJobManual, JobSucceeded, millisForPolicyDate(2026, time.May, 1, 2, 0))
+
+	if err := env.scheduler.RunDueOnce(ctx); err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	created, err := env.store.GetBackupJob(ctx, "backup_scheduled_due")
+	if err != nil {
+		t.Fatalf("expected scheduled backup to be created: %v", err)
+	}
+	if created.JobType != BackupJobScheduled || created.Status != JobSucceeded {
+		t.Fatalf("expected succeeded scheduled backup, got %+v", created)
+	}
+	if created.Manifest == nil || created.Manifest.BackupType != string(BackupJobScheduled) {
+		t.Fatalf("expected scheduled manifest type, got %+v", created.Manifest)
+	}
+	assertBackupPolicyJobDeleted(t, ctx, env.store, old)
+	gotPolicy, err := env.store.GetOrDefaultPolicy(ctx, RuntimeEnvironment{}, now.UnixMilli())
+	if err != nil {
+		t.Fatalf("get updated policy: %v", err)
+	}
+	if gotPolicy.LastRunAtMillis == nil || *gotPolicy.LastRunAtMillis != now.UnixMilli() || gotPolicy.LastStatus != string(JobSucceeded) {
+		t.Fatalf("expected scheduler to update policy run status, got %+v", gotPolicy)
+	}
+}
+
+func TestBackupSchedulerUsesLastRunAtToAvoidDuplicateDailyRun(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, time.June, 9, 3, 0, 0, 0, time.Local)
+	env := newBackupSchedulerPolicyTest(t, "backup_daily_duplicate", now)
+	lastRunAt := time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local).UnixMilli()
+	env.policy.LastRunAtMillis = &lastRunAt
+	if err := env.store.UpsertPolicy(ctx, env.policy); err != nil {
+		t.Fatalf("upsert policy: %v", err)
+	}
+
+	if err := env.scheduler.RunDueOnce(ctx); err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	assertBackupSchedulerNoJobs(t, ctx, env.store)
+}
+
+func TestBackupSchedulerUsesLastRunAtToAvoidDuplicateWeeklyRun(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, time.June, 10, 3, 0, 0, 0, time.Local)
+	env := newBackupSchedulerPolicyTest(t, "backup_weekly_duplicate", now)
+	lastRunAt := time.Date(2026, time.June, 8, 2, 0, 0, 0, time.Local).UnixMilli()
+	env.policy.ScheduleType = "weekly"
+	env.policy.ScheduleWeekday = 3
+	env.policy.LastRunAtMillis = &lastRunAt
+	if err := env.store.UpsertPolicy(ctx, env.policy); err != nil {
+		t.Fatalf("upsert policy: %v", err)
+	}
+
+	if err := env.scheduler.RunDueOnce(ctx); err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	assertBackupSchedulerNoJobs(t, ctx, env.store)
+}
+
+func TestBackupHandlersGetAndPatchBackupPolicy(t *testing.T) {
+	handlers, store, recorder := newBackupHandlersForTest(t, "backup_policy_handler")
+	backupDir := t.TempDir()
+	patchBody := strings.NewReader(`{"enabled":true,"schedule_type":"weekly","schedule_time":"23:30","schedule_weekday":5,"retention_count":3,"retention_days":14,"backup_dir":` + mustJSONLiteral(t, backupDir) + `,"capacity_warning_bytes":0}`)
+	patchReq := backupPolicyHandlerRequest(http.MethodPatch, patchBody)
+	patchRec := httptest.NewRecorder()
+
+	handlers.HandleBackupPolicy(patchRec, patchReq)
+
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch status=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	var patchResponse BackupPolicyResponse
+	decodeBackupHandlerData(t, patchRec, &patchResponse)
+	if !patchResponse.Policy.Enabled || patchResponse.Policy.ScheduleType != "weekly" || patchResponse.Policy.BackupDir != backupDir || patchResponse.Policy.CapacityWarningBytes != 0 {
+		t.Fatalf("unexpected patched policy: %+v", patchResponse.Policy)
+	}
+	stored, err := store.GetOrDefaultPolicy(context.Background(), RuntimeEnvironment{}, 9000)
+	if err != nil {
+		t.Fatalf("get stored policy: %v", err)
+	}
+	if stored.ScheduleWeekday != 5 || stored.RetentionCount != 3 || stored.RetentionDays != 14 || stored.UpdatedBy != "user_admin" {
+		t.Fatalf("unexpected stored policy: %+v", stored)
+	}
+	if len(recorder.events) != 1 || recorder.events[0].Module != "platform_config" || recorder.events[0].ObjectType != "backup_policy" || recorder.events[0].Action != "update" {
+		t.Fatalf("unexpected policy audit events: %+v", recorder.events)
+	}
+	if recorder.events[0].Metadata["raw"] != nil || recorder.events[0].Metadata["policy"] != nil {
+		t.Fatalf("policy audit metadata must not include raw policy payload: %+v", recorder.events[0].Metadata)
+	}
+
+	getRec := httptest.NewRecorder()
+	handlers.HandleBackupPolicy(getRec, backupPolicyHandlerRequest(http.MethodGet, nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var getResponse BackupPolicyResponse
+	decodeBackupHandlerData(t, getRec, &getResponse)
+	if getResponse.Policy.BackupDir != backupDir || getResponse.Policy.ScheduleType != "weekly" {
+		t.Fatalf("unexpected GET policy: %+v", getResponse.Policy)
+	}
+}
+
+func TestBackupHandlersPatchBackupPolicyRejectsInvalidPayload(t *testing.T) {
+	handlers, _, _ := newBackupHandlersForTest(t, "backup_policy_invalid")
+	req := backupPolicyHandlerRequest(http.MethodPatch, strings.NewReader(`{"schedule_time":"25:00"}`))
+	rec := httptest.NewRecorder()
+
+	handlers.HandleBackupPolicy(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected validation failure status, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "backup policy validation failed") {
+		t.Fatalf("expected explicit validation error, body=%s", rec.Body.String())
+	}
+}
+
+type backupSchedulerPolicyTestEnv struct {
+	scheduler BackupScheduler
+	store     BackupStore
+	policy    BackupPolicy
+}
+
+type backupPolicyTestLocker struct {
+	held bool
+}
+
+func (l backupPolicyTestLocker) MaintenanceLockHeld(context.Context) (bool, error) {
+	return l.held, nil
+}
+
+func newBackupSchedulerPolicyTest(t *testing.T, id string, now time.Time) backupSchedulerPolicyTestEnv {
+	t.Helper()
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	policy := backupPolicyForPolicyTest(t)
+	policy.BackupDir = t.TempDir()
+	policy.Enabled = true
+	policy.ScheduleType = "daily"
+	policy.ScheduleTime = "02:00"
+	policy.RetentionCount = 7
+	policy.RetentionDays = 30
+	if err := store.UpsertPolicy(ctx, policy); err != nil {
+		t.Fatalf("upsert scheduler policy: %v", err)
+	}
+	service := BackupService{
+		Store:          store,
+		SQLDB:          sqlDB,
+		Env:            RuntimeEnvironment{PublicBaseURL: "https://workstation.test", DataDir: t.TempDir()},
+		PackageBuilder: BackupPackageBuilder{WorkDir: t.TempDir()},
+		NowMillis:      fixedBackupClock(now.UnixMilli(), now.UnixMilli(), now.UnixMilli()),
+		NewID:          fixedBackupID(id),
+		SnapshotSQLite: SnapshotSQLite,
+	}
+	return backupSchedulerPolicyTestEnv{
+		scheduler: BackupScheduler{
+			Service: service,
+			Store:   store,
+			Clock:   func() time.Time { return now },
+			Locker:  backupPolicyTestLocker{},
+		},
+		store:  store,
+		policy: policy,
+	}
+}
+
+func backupPolicyForPolicyTest(t *testing.T) BackupPolicy {
+	t.Helper()
+	policy := validBackupPolicyForTest()
+	policy.BackupDir = t.TempDir()
+	policy.CapacityWarningBytes = 1024
+	return policy
+}
+
+func createBackupPolicyJob(t *testing.T, ctx context.Context, store BackupStore, backupDir string, id string, jobType BackupJobType, status BackupJobStatus, createdAt int64) BackupJob {
+	t.Helper()
+	path := filepath.Join(backupDir, id+".wsbak")
+	if err := os.WriteFile(path, []byte(id), 0o600); err != nil {
+		t.Fatalf("write backup package file: %v", err)
+	}
+	job := BackupJob{
+		ID:              id,
+		JobType:         jobType,
+		Status:          status,
+		BackupFileName:  filepath.Base(path),
+		BackupFilePath:  path,
+		BackupSizeBytes: int64(len(id)),
+		BackupScope:     []string{"database"},
+		CreatedBy:       "user_admin",
+		CreatedAtMillis: createdAt,
+		UpdatedAtMillis: createdAt,
+	}
+	if err := store.CreateBackupJob(ctx, job); err != nil {
+		t.Fatalf("create backup job %s: %v", id, err)
+	}
+	return job
+}
+
+func assertBackupPolicyFieldError(t *testing.T, err error, field string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected validation error for %s", field)
+	}
+	var validationErr BackupPolicyValidationError
+	if !errors.As(err, &validationErr) {
+		t.Fatalf("expected BackupPolicyValidationError, got %T: %v", err, err)
+	}
+	if !backupPolicyFieldErrorContains(validationErr.Fields, field) {
+		t.Fatalf("expected %s field error, got %+v", field, validationErr.Fields)
+	}
+}
+
+func assertBackupPolicyJobDeleted(t *testing.T, ctx context.Context, store BackupStore, job BackupJob) {
+	t.Helper()
+	if _, err := os.Stat(job.BackupFilePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected backup file %s removed, stat err=%v", job.ID, err)
+	}
+	if _, err := store.GetBackupJob(ctx, job.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected backup metadata %s removed, got %v", job.ID, err)
+	}
+}
+
+func assertBackupPolicyJobKept(t *testing.T, ctx context.Context, store BackupStore, job BackupJob) {
+	t.Helper()
+	if _, err := os.Stat(job.BackupFilePath); err != nil {
+		t.Fatalf("expected backup file %s kept: %v", job.ID, err)
+	}
+	if _, err := store.GetBackupJob(ctx, job.ID); err != nil {
+		t.Fatalf("expected backup metadata %s kept: %v", job.ID, err)
+	}
+}
+
+func assertBackupSchedulerNoJobs(t *testing.T, ctx context.Context, store BackupStore) {
+	t.Helper()
+	jobs, err := store.ListBackupJobs(ctx, 1, 20)
+	if err != nil {
+		t.Fatalf("list backup jobs: %v", err)
+	}
+	if jobs.Total != 0 {
+		t.Fatalf("expected no scheduler-created jobs, got %+v", jobs.Items)
+	}
+}
+
+func backupPolicyHandlerRequest(method string, body *strings.Reader) *http.Request {
+	var reader io.Reader
+	if body != nil {
+		reader = body
+	}
+	req := httptest.NewRequest(method, "/api/v1/platform/backups/policy", reader)
+	actor := shared.AuditActor{UserID: "user_admin", Username: "admin", ClientType: shared.AuditClientWebConsole, ClientName: shared.AuditClientWebConsoleName}
+	req = req.WithContext(shared.ContextWithAuditActor(req.Context(), actor))
+	req.Header.Set("X-Workstation-Client", shared.AuditClientWebConsole)
+	return req
+}
+
+func mustJSONLiteral(t *testing.T, value string) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal JSON literal: %v", err)
+	}
+	return string(raw)
+}
+
+func millisForPolicyDate(year int, month time.Month, day int, hour int, minute int) int64 {
+	return time.Date(year, month, day, hour, minute, 0, 0, time.Local).UnixMilli()
+}

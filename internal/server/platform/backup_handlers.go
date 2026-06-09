@@ -31,6 +31,36 @@ func (h BackupHandlers) HandleOverview(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, BackupOverviewResponse{Overview: overview})
 }
 
+func (h BackupHandlers) HandleBackupPolicy(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		policy, err := h.Service.Policy(r.Context())
+		if err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, BackupPolicyResponse{Policy: policy})
+	case http.MethodPatch:
+		var patch BackupPolicyPatch
+		if !httpapi.DecodeJSON(w, r, &patch) {
+			return
+		}
+		actor := platformAuditActor(r)
+		policy, err := h.Service.UpdatePolicy(r.Context(), patch, firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+		if err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		if err := h.recordAudit(r, backupPolicyAuditEvent(policy)); err != nil {
+			writeBackupError(w, err)
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, BackupPolicyResponse{Policy: policy})
+	default:
+		writeInstallMethodNotAllowed(w)
+	}
+}
+
 func (h BackupHandlers) HandleBackups(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -158,6 +188,28 @@ func backupAuditEvent(action string, job BackupJob) shared.AuditEvent {
 	}
 }
 
+func backupPolicyAuditEvent(policy BackupPolicy) shared.AuditEvent {
+	return shared.AuditEvent{
+		Module:     "platform_config",
+		Action:     "update",
+		ObjectType: "backup_policy",
+		ObjectID:   policy.ID,
+		ObjectName: policy.ID,
+		Result:     shared.AuditResultSuccess,
+		ChangeSummary: map[string]any{
+			"enabled":       policy.Enabled,
+			"schedule_type": policy.ScheduleType,
+		},
+		Metadata: map[string]any{
+			"schedule_time":          policy.ScheduleTime,
+			"schedule_weekday":       policy.ScheduleWeekday,
+			"retention_count":        policy.RetentionCount,
+			"retention_days":         policy.RetentionDays,
+			"capacity_warning_bytes": policy.CapacityWarningBytes,
+		},
+	}
+}
+
 func backupIDFromRequestPath(r *http.Request, suffix string) (string, error) {
 	raw := strings.TrimPrefix(r.URL.Path, "/api/v1/platform/backups/")
 	if raw == r.URL.Path {
@@ -182,6 +234,11 @@ func backupIDFromRequestPath(r *http.Request, suffix string) (string, error) {
 func writeBackupError(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusNotFound, Code: "BACKUP_NOT_FOUND", Message: "backup not found"})
+		return
+	}
+	var validationErr BackupPolicyValidationError
+	if errors.As(err, &validationErr) {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusBadRequest, Code: "BACKUP_POLICY_INVALID", Message: validationErr.Error()})
 		return
 	}
 	httpapi.WriteError(w, err)

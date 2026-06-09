@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestBackupStoreUpsertPolicyThenGetOrDefaultPolicy(t *testing.T) {
 		ScheduleWeekday:      5,
 		RetentionCount:       9,
 		RetentionDays:        45,
-		BackupDir:            "/data/custom-backups",
+		BackupDir:            os.TempDir(),
 		CapacityWarningBytes: 6 * 1024 * 1024 * 1024,
 		LastRunAtMillis:      &lastRunAt,
 		LastStatus:           string(JobSucceeded),
@@ -398,7 +399,7 @@ func validBackupPolicyForTest() BackupPolicy {
 		ScheduleWeekday:      1,
 		RetentionCount:       7,
 		RetentionDays:        30,
-		BackupDir:            "/data/backups",
+		BackupDir:            os.TempDir(),
 		CapacityWarningBytes: 5368709120,
 		CreatedAtMillis:      1000,
 		UpdatedAtMillis:      2000,
