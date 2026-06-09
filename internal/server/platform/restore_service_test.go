@@ -3,7 +3,9 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -229,8 +231,9 @@ func TestRestoreServiceDryRunCreatesRestoreJobAndReportWithoutChangingCurrentDB(
 		BackupScope:         []string{"database", "platform_config"},
 	})
 	service := restoreServiceForTest(t, store, "restore_dry_run", 20)
+	ref := stageRestorePackageRefForTest(t, service, archive)
 
-	job, err := service.DryRun(ctx, archive, "user_admin")
+	job, err := service.DryRun(ctx, ref, "user_admin")
 
 	if err != nil {
 		t.Fatalf("dry run restore package: %v", err)
@@ -253,6 +256,191 @@ func TestRestoreServiceDryRunCreatesRestoreJobAndReportWithoutChangingCurrentDB(
 	}
 	if stored.Status != RestoreJobSucceeded || !stored.PrecheckReport.Valid || stored.ImpactSummary.BackupID != "backup_dry_run" {
 		t.Fatalf("expected stored dry-run report and impact, got %+v", stored)
+	}
+}
+
+func TestRestoreServiceValidateDryRunRejectExternalPackagePath(t *testing.T) {
+	testCases := []struct {
+		name    string
+		jobType RestoreJobType
+		run     func(context.Context, RestoreService, string) (RestoreJob, error)
+	}{
+		{
+			name:    "validate",
+			jobType: RestoreJobValidate,
+			run: func(ctx context.Context, service RestoreService, ref string) (RestoreJob, error) {
+				return service.Validate(ctx, ref, "user_admin")
+			},
+		},
+		{
+			name:    "dry_run",
+			jobType: RestoreJobDryRun,
+			run: func(ctx context.Context, service RestoreService, ref string) (RestoreJob, error) {
+				return service.DryRun(ctx, ref, "user_admin")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			sqlDB := newBackupStoreTestDB(t)
+			store := NewBackupStore(sqlDB)
+			externalArchive := buildRestorePackage(t, BackupManifest{
+				FormatVersion:       BackupFormatVersion,
+				BackupID:            "backup_external_path_" + tc.name,
+				SchemaVersion:       20,
+				SourcePublicBaseURL: "https://workstation.test",
+				BackupScope:         []string{"database"},
+			})
+			service := restoreServiceForTest(t, store, "restore_external_path_"+tc.name, 20)
+
+			job, err := tc.run(ctx, service, externalArchive)
+
+			if err == nil {
+				t.Fatal("expected restore package outside upload dir to be rejected")
+			}
+			if job.JobType != tc.jobType || job.Status != RestoreJobFailed {
+				t.Fatalf("expected failed %s restore job, got %+v", tc.jobType, job)
+			}
+			if !strings.Contains(strings.ToLower(job.FailureReason), "upload reference") {
+				t.Fatalf("expected upload reference failure reason, got %+v", job)
+			}
+			stored, getErr := store.GetRestoreJob(ctx, job.ID)
+			if getErr != nil {
+				t.Fatalf("get failed restore job: %v", getErr)
+			}
+			if stored.Status != RestoreJobFailed || stored.FailureReason == "" {
+				t.Fatalf("expected stored failed restore job with failure reason, got %+v", stored)
+			}
+		})
+	}
+}
+
+func TestRestoreServiceValidateRejectsUnsafeUploadReferences(t *testing.T) {
+	testCases := []struct {
+		name string
+		ref  string
+	}{
+		{name: "empty", ref: ""},
+		{name: "dotdot", ref: ".." + string(filepath.Separator) + "backup.wsbak"},
+		{name: "slash", ref: "nested/backup.wsbak"},
+		{name: "backslash", ref: `nested\backup.wsbak`},
+		{name: "windows_drive", ref: `C:\restore\backup.wsbak`},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			sqlDB := newBackupStoreTestDB(t)
+			store := NewBackupStore(sqlDB)
+			service := restoreServiceForTest(t, store, "restore_unsafe_ref_"+tc.name, 20)
+
+			job, err := service.Validate(ctx, tc.ref, "user_admin")
+
+			if err == nil {
+				t.Fatalf("expected unsafe upload reference %q to be rejected", tc.ref)
+			}
+			if job.Status != RestoreJobFailed {
+				t.Fatalf("expected failed restore job, got %+v", job)
+			}
+			if !strings.Contains(strings.ToLower(job.FailureReason), "upload reference") {
+				t.Fatalf("expected upload reference failure reason, got %+v", job)
+			}
+		})
+	}
+}
+
+func TestRestoreServiceValidateDryRunAcceptUploadedFileReference(t *testing.T) {
+	testCases := []struct {
+		name string
+		run  func(context.Context, RestoreService, string) (RestoreJob, error)
+	}{
+		{
+			name: "validate",
+			run: func(ctx context.Context, service RestoreService, ref string) (RestoreJob, error) {
+				return service.Validate(ctx, ref, "user_admin")
+			},
+		},
+		{
+			name: "dry_run",
+			run: func(ctx context.Context, service RestoreService, ref string) (RestoreJob, error) {
+				return service.DryRun(ctx, ref, "user_admin")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			sqlDB := newBackupStoreTestDB(t)
+			store := NewBackupStore(sqlDB)
+			service := restoreServiceForTest(t, store, "restore_uploaded_ref_"+tc.name, 20)
+			archive := buildRestorePackage(t, BackupManifest{
+				FormatVersion:       BackupFormatVersion,
+				BackupID:            "backup_uploaded_ref_" + tc.name,
+				SchemaVersion:       20,
+				SourcePublicBaseURL: "https://workstation.test",
+				BackupScope:         []string{"database"},
+			})
+			ref := uploadRestorePackageForTest(t, ctx, service, archive)
+
+			job, err := tc.run(ctx, service, ref)
+
+			if err != nil {
+				t.Fatalf("restore precheck with uploaded file reference: %v", err)
+			}
+			if job.Status != RestoreJobSucceeded || !job.PrecheckReport.Valid {
+				t.Fatalf("expected succeeded restore job with valid report, got %+v", job)
+			}
+			if filepath.IsAbs(job.UploadedFilePath) || strings.Contains(job.UploadedFilePath, string(filepath.Separator)) {
+				t.Fatalf("restore job should persist upload reference instead of absolute path, got %q", job.UploadedFilePath)
+			}
+		})
+	}
+}
+
+func TestRestoreServiceUploadReferenceDoesNotIncludeOriginalFileName(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreServiceForTest(t, store, "restore_upload_ref_sanitized", 20)
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_upload_ref_sanitized",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	input, err := os.Open(archive)
+	if err != nil {
+		t.Fatalf("open restore package: %v", err)
+	}
+	defer input.Close()
+
+	upload, err := service.Upload(ctx, "backup..2026.wsbak", input)
+
+	if err != nil {
+		t.Fatalf("upload restore package: %v", err)
+	}
+	raw, err := json.Marshal(upload)
+	if err != nil {
+		t.Fatalf("marshal restore upload: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("decode restore upload: %v", err)
+	}
+	ref, _ := payload["uploaded_file_ref"].(string)
+	if strings.TrimSpace(ref) == "" {
+		t.Fatalf("expected uploaded_file_ref, got %s", raw)
+	}
+	if strings.Contains(ref, "..") || strings.Contains(ref, "backup..2026") {
+		t.Fatalf("uploaded_file_ref should not include unsafe original file name, got %q", ref)
+	}
+	job, err := service.Validate(ctx, ref, "user_admin")
+	if err != nil {
+		t.Fatalf("validate uploaded reference: %v", err)
+	}
+	if job.Status != RestoreJobSucceeded {
+		t.Fatalf("expected uploaded reference to validate successfully, got %+v", job)
 	}
 }
 
@@ -324,8 +512,9 @@ func TestRestoreServiceValidateDryRunMissingSchemaProviderMarksRestoreJobFailed(
 			})
 			service := restoreServiceForTest(t, store, "restore_missing_schema_provider_"+tc.name, 20)
 			service.Prechecker.CurrentSchemaVersion = nil
+			ref := stageRestorePackageRefForTest(t, service, archive)
 
-			job, err := tc.run(ctx, service, archive)
+			job, err := tc.run(ctx, service, ref)
 
 			if err == nil {
 				t.Fatal("expected restore precheck to fail without schema provider")
@@ -362,8 +551,9 @@ func TestRestoreServiceDryRunDoesNotCreateBackupJobs(t *testing.T) {
 		BackupScope:         []string{"database"},
 	})
 	service := restoreServiceForTest(t, store, "restore_no_backup_jobs", 20)
+	ref := stageRestorePackageRefForTest(t, service, archive)
 
-	if _, err := service.DryRun(ctx, archive, "user_admin"); err != nil {
+	if _, err := service.DryRun(ctx, ref, "user_admin"); err != nil {
 		t.Fatalf("dry run restore package: %v", err)
 	}
 
@@ -388,8 +578,9 @@ func TestRestoreServiceDryRunFailureMarksRestoreJobFailed(t *testing.T) {
 		BackupScope:         []string{"database"},
 	})
 	service := restoreServiceForTest(t, store, "restore_failed_dry_run", 20)
+	ref := stageRestorePackageRefForTest(t, service, archive)
 
-	job, err := service.DryRun(ctx, archive, "user_admin")
+	job, err := service.DryRun(ctx, ref, "user_admin")
 
 	if err == nil {
 		t.Fatal("expected dry-run to fail")
@@ -421,8 +612,9 @@ func TestRestoreServiceValidateFailureMarksRestoreJobFailed(t *testing.T) {
 		BackupScope:         []string{"database"},
 	})
 	service := restoreServiceForTest(t, store, "restore_failed_validate", 20)
+	ref := stageRestorePackageRefForTest(t, service, archive)
 
-	job, err := service.Validate(ctx, archive, "user_admin")
+	job, err := service.Validate(ctx, ref, "user_admin")
 
 	if err == nil {
 		t.Fatal("expected validate to fail")
@@ -461,12 +653,14 @@ func TestRestoreServiceListAndDetailReturnValidationAndDryRunRecords(t *testing.
 		BackupScope:         []string{"database", "templates"},
 	})
 	service := restoreServiceForTest(t, store, "restore_list", 20)
+	validateRef := stageRestorePackageRefForTest(t, service, validateArchive)
+	dryRunRef := stageRestorePackageRefForTest(t, service, dryRunArchive)
 
-	validateJob, err := service.Validate(ctx, validateArchive, "user_admin")
+	validateJob, err := service.Validate(ctx, validateRef, "user_admin")
 	if err != nil {
 		t.Fatalf("validate restore package: %v", err)
 	}
-	dryRunJob, err := service.DryRun(ctx, dryRunArchive, "user_admin")
+	dryRunJob, err := service.DryRun(ctx, dryRunRef, "user_admin")
 	if err != nil {
 		t.Fatalf("dry run restore package: %v", err)
 	}
@@ -499,6 +693,59 @@ func buildRestorePackage(t *testing.T, manifest BackupManifest) string {
 		manifest.BackupScope = []string{"database"}
 	}
 	return buildMinimalPackage(t, manifest)
+}
+
+func uploadRestorePackageForTest(t *testing.T, ctx context.Context, service RestoreService, archive string) string {
+	t.Helper()
+	input, err := os.Open(archive)
+	if err != nil {
+		t.Fatalf("open restore package for upload: %v", err)
+	}
+	defer input.Close()
+	upload, err := service.Upload(ctx, filepath.Base(archive), input)
+	if err != nil {
+		t.Fatalf("upload restore package: %v", err)
+	}
+	raw, err := json.Marshal(upload)
+	if err != nil {
+		t.Fatalf("marshal restore upload: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("decode restore upload JSON: %v", err)
+	}
+	ref, _ := payload["uploaded_file_ref"].(string)
+	if strings.TrimSpace(ref) == "" {
+		t.Fatalf("expected restore upload to expose uploaded_file_ref, got %s", raw)
+	}
+	if filepath.IsAbs(ref) || strings.Contains(ref, "/") || strings.Contains(ref, `\`) {
+		t.Fatalf("restore upload reference must not be a path, got %q", ref)
+	}
+	return ref
+}
+
+func stageRestorePackageRefForTest(t *testing.T, service RestoreService, archive string) string {
+	t.Helper()
+	uploadDir := service.restoreUploadDir()
+	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+		t.Fatalf("create restore upload dir: %v", err)
+	}
+	entries, err := os.ReadDir(uploadDir)
+	if err != nil {
+		t.Fatalf("read restore upload dir: %v", err)
+	}
+	ref := fmt.Sprintf("staged-%d-%s", len(entries)+1, filepath.Base(archive))
+	if strings.Contains(ref, "/") || strings.Contains(ref, `\`) || strings.Contains(ref, "..") || !strings.EqualFold(filepath.Ext(ref), backupPackageExtension) {
+		t.Fatalf("invalid staged restore package reference %q", ref)
+	}
+	content, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatalf("read restore package: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, ref), content, 0o600); err != nil {
+		t.Fatalf("stage restore package: %v", err)
+	}
+	return ref
 }
 
 func restorePrecheckerForTest(currentSchema int64) RestorePrechecker {

@@ -52,7 +52,8 @@ func (s RestoreService) Upload(ctx context.Context, originalName string, input i
 	if err != nil {
 		return RestoreUpload{}, err
 	}
-	targetPath := filepath.Join(uploadDir, id+"-"+baseName)
+	uploadedFileRef := id + backupPackageExtension
+	targetPath := filepath.Join(uploadDir, uploadedFileRef)
 	output, err := os.OpenFile(targetPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return RestoreUpload{}, fmt.Errorf("create restore upload file: %w", err)
@@ -74,18 +75,20 @@ func (s RestoreService) Upload(ctx context.Context, originalName string, input i
 	}
 	cleanup = false
 	return RestoreUpload{
-		FilePath:  targetPath,
-		FileName:  baseName,
-		SizeBytes: sizeBytes,
+		UploadID:        id,
+		UploadedFileRef: uploadedFileRef,
+		FilePath:        targetPath,
+		FileName:        baseName,
+		SizeBytes:       sizeBytes,
 	}, nil
 }
 
-func (s RestoreService) Validate(ctx context.Context, packagePath string, actorID string) (RestoreJob, error) {
-	return s.runPrecheck(ctx, RestoreJobValidate, packagePath, actorID)
+func (s RestoreService) Validate(ctx context.Context, uploadRef string, actorID string) (RestoreJob, error) {
+	return s.runPrecheck(ctx, RestoreJobValidate, uploadRef, actorID)
 }
 
-func (s RestoreService) DryRun(ctx context.Context, packagePath string, actorID string) (RestoreJob, error) {
-	return s.runPrecheck(ctx, RestoreJobDryRun, packagePath, actorID)
+func (s RestoreService) DryRun(ctx context.Context, uploadRef string, actorID string) (RestoreJob, error) {
+	return s.runPrecheck(ctx, RestoreJobDryRun, uploadRef, actorID)
 }
 
 func (s RestoreService) List(ctx context.Context, page, pageSize int) (RestoreJobList, error) {
@@ -96,7 +99,7 @@ func (s RestoreService) Detail(ctx context.Context, id string) (RestoreJob, erro
 	return s.Store.GetRestoreJob(ctx, strings.TrimSpace(id))
 }
 
-func (s RestoreService) runPrecheck(ctx context.Context, jobType RestoreJobType, packagePath string, actorID string) (RestoreJob, error) {
+func (s RestoreService) runPrecheck(ctx context.Context, jobType RestoreJobType, uploadRef string, actorID string) (RestoreJob, error) {
 	id, err := s.newID("restore")
 	if err != nil {
 		return RestoreJob{}, err
@@ -106,7 +109,7 @@ func (s RestoreService) runPrecheck(ctx context.Context, jobType RestoreJobType,
 		ID:               id,
 		JobType:          jobType,
 		Status:           RestoreJobRunning,
-		UploadedFilePath: strings.TrimSpace(packagePath),
+		UploadedFilePath: strings.TrimSpace(uploadRef),
 		StartedAtMillis:  &startedAt,
 		CreatedBy:        backupActorID(actorID),
 		CreatedAtMillis:  startedAt,
@@ -116,14 +119,19 @@ func (s RestoreService) runPrecheck(ctx context.Context, jobType RestoreJobType,
 		return RestoreJob{}, err
 	}
 
+	packagePath, err := s.resolveUploadReference(job.UploadedFilePath)
+	if err != nil {
+		return s.markRestoreJobFailed(ctx, job, restoreUploadReferenceFailureReport(err.Error()), RestoreImpactSummary{}, err)
+	}
+
 	prechecker := s.effectivePrechecker()
 	var report RestorePrecheckReport
 	var impact RestoreImpactSummary
 	switch jobType {
 	case RestoreJobValidate:
-		report, err = prechecker.Validate(ctx, job.UploadedFilePath)
+		report, err = prechecker.Validate(ctx, packagePath)
 	case RestoreJobDryRun:
-		report, impact, err = prechecker.DryRun(ctx, job.UploadedFilePath)
+		report, impact, err = prechecker.DryRun(ctx, packagePath)
 	default:
 		err = RestoreValidationError{Message: fmt.Sprintf("unsupported restore precheck job type %s", jobType)}
 	}
@@ -158,6 +166,106 @@ func (s RestoreService) markRestoreJobFailed(ctx context.Context, job RestoreJob
 		return job, fmt.Errorf("%w; failed to mark restore job failed: %v", cause, err)
 	}
 	return job, cause
+}
+
+func (s RestoreService) resolveUploadReference(ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if err := validateRestoreUploadReference(ref); err != nil {
+		return "", err
+	}
+	uploadDir, err := filepath.Abs(s.restoreUploadDir())
+	if err != nil {
+		return "", RestoreValidationError{Message: fmt.Sprintf("resolve restore upload dir: %v", err)}
+	}
+	if strings.EqualFold(filepath.Ext(ref), backupPackageExtension) {
+		return s.resolveUploadedFileRef(uploadDir, ref)
+	}
+	return s.resolveUploadID(uploadDir, ref)
+}
+
+func (s RestoreService) resolveUploadID(uploadDir string, uploadID string) (string, error) {
+	entries, err := os.ReadDir(uploadDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", RestoreValidationError{Message: "restore upload reference not found"}
+		}
+		return "", RestoreValidationError{Message: fmt.Sprintf("read restore upload dir: %v", err)}
+	}
+	exactRef := uploadID + backupPackageExtension
+	var matched string
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case name == exactRef:
+		case strings.HasPrefix(name, uploadID+"-") && strings.EqualFold(filepath.Ext(name), backupPackageExtension):
+		default:
+			continue
+		}
+		if matched != "" {
+			return "", RestoreValidationError{Message: "restore upload reference is ambiguous"}
+		}
+		matched = name
+	}
+	if matched == "" {
+		return "", RestoreValidationError{Message: "restore upload reference not found"}
+	}
+	return s.resolveUploadedFileRef(uploadDir, matched)
+}
+
+func (s RestoreService) resolveUploadedFileRef(uploadDir string, fileRef string) (string, error) {
+	if !strings.EqualFold(filepath.Ext(fileRef), backupPackageExtension) {
+		return "", RestoreValidationError{Message: fmt.Sprintf("restore upload reference must point to a %s file", backupPackageExtension)}
+	}
+	candidate := filepath.Clean(filepath.Join(uploadDir, fileRef))
+	if !pathContainedInDir(uploadDir, candidate) {
+		return "", RestoreValidationError{Message: "restore upload reference escapes upload directory"}
+	}
+	info, err := os.Lstat(candidate)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", RestoreValidationError{Message: "restore upload reference not found"}
+		}
+		return "", RestoreValidationError{Message: fmt.Sprintf("read restore upload reference: %v", err)}
+	}
+	if !info.Mode().IsRegular() {
+		return "", RestoreValidationError{Message: "restore upload reference must point to a regular file"}
+	}
+	return candidate, nil
+}
+
+func validateRestoreUploadReference(ref string) error {
+	if ref == "" {
+		return RestoreValidationError{Message: "restore upload reference is required"}
+	}
+	if filepath.IsAbs(ref) || filepath.VolumeName(ref) != "" {
+		return RestoreValidationError{Message: "restore upload reference must not be an absolute path"}
+	}
+	if strings.Contains(ref, "..") {
+		return RestoreValidationError{Message: "restore upload reference must not contain .."}
+	}
+	if strings.Contains(ref, "/") || strings.Contains(ref, `\`) {
+		return RestoreValidationError{Message: "restore upload reference must not contain path separators"}
+	}
+	if strings.Contains(ref, ":") {
+		return RestoreValidationError{Message: "restore upload reference must not contain a drive or volume name"}
+	}
+	return nil
+}
+
+func pathContainedInDir(dir string, candidate string) bool {
+	rel, err := filepath.Rel(dir, candidate)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func restoreUploadReferenceFailureReport(message string) RestorePrecheckReport {
+	report := newBackupPackageValidationReport()
+	report.FailureReason = message
+	report.Errors = append(report.Errors, message)
+	addBackupValidationCheck(&report, "upload_reference", BackupValidationCheckFailed, message)
+	return report
 }
 
 func (s RestoreService) effectivePrechecker() RestorePrechecker {

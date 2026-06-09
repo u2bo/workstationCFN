@@ -222,7 +222,7 @@ func (h BackupHandlers) HandleRestoreValidate(w http.ResponseWriter, r *http.Req
 		return
 	}
 	actor := platformAuditActor(r)
-	job, err := h.RestoreService.Validate(r.Context(), req.PackagePath, firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+	job, err := h.RestoreService.Validate(r.Context(), req.UploadReference(), firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
 	if err != nil {
 		if auditErr := h.recordAudit(r, restoreJobAuditEvent("validate", job, shared.AuditResultFailure, err.Error())); auditErr != nil {
 			writeBackupError(w, auditErr)
@@ -248,7 +248,7 @@ func (h BackupHandlers) HandleRestoreDryRun(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	actor := platformAuditActor(r)
-	job, err := h.RestoreService.DryRun(r.Context(), req.PackagePath, firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
+	job, err := h.RestoreService.DryRun(r.Context(), req.UploadReference(), firstNonEmptyBackupActor(actor.UserID, actor.Username, "platform_admin"))
 	if err != nil {
 		if auditErr := h.recordAudit(r, restoreJobAuditEvent("dry_run", job, shared.AuditResultFailure, err.Error())); auditErr != nil {
 			writeBackupError(w, auditErr)

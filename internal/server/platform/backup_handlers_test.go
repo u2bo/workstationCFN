@@ -214,6 +214,61 @@ func TestBackupHandlersRestoreUploadRejectsDefaultLimitBeforeMultipartParse(t *t
 	}
 }
 
+func TestBackupHandlersRestoreUploadResponseUsesOpaqueReference(t *testing.T) {
+	handlers, _, _ := newBackupHandlersForTest(t, "restore_handler_upload_ref")
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_upload_ref",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	upload := restoreUploadViaHandler(t, handlers, archive)
+
+	if _, ok := upload["file_path"]; ok {
+		t.Fatalf("restore upload response must not expose server file_path: %+v", upload)
+	}
+	ref, _ := upload["uploaded_file_ref"].(string)
+	if strings.TrimSpace(ref) == "" {
+		t.Fatalf("restore upload response should include uploaded_file_ref, got %+v", upload)
+	}
+	if filepath.IsAbs(ref) || strings.Contains(ref, "/") || strings.Contains(ref, `\`) {
+		t.Fatalf("restore upload reference must not be a path, got %q", ref)
+	}
+	uploadID, _ := upload["upload_id"].(string)
+	if strings.TrimSpace(uploadID) == "" {
+		t.Fatalf("restore upload response should include upload_id, got %+v", upload)
+	}
+}
+
+func TestBackupHandlersRestoreValidateDryRunAcceptUploadedFileReference(t *testing.T) {
+	handlers, _, _ := newBackupHandlersForTest(t, "restore_handler_uploaded_ref")
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_handler_uploaded_ref",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	upload := restoreUploadViaHandler(t, handlers, archive)
+	ref, _ := upload["uploaded_file_ref"].(string)
+	if strings.TrimSpace(ref) == "" {
+		t.Fatalf("expected uploaded_file_ref from upload response, got %+v", upload)
+	}
+
+	validateRec := httptest.NewRecorder()
+	handlers.HandleRestoreValidate(validateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"uploaded_file_ref": ref}))
+	if validateRec.Code != http.StatusOK {
+		t.Fatalf("validate with uploaded file reference status=%d body=%s", validateRec.Code, validateRec.Body.String())
+	}
+
+	dryRunRec := httptest.NewRecorder()
+	handlers.HandleRestoreDryRun(dryRunRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/dry-run", map[string]string{"uploaded_file_ref": ref}))
+	if dryRunRec.Code != http.StatusOK {
+		t.Fatalf("dry-run with uploaded file reference status=%d body=%s", dryRunRec.Code, dryRunRec.Body.String())
+	}
+}
+
 func TestBackupHandlersRestoreValidateDryRunRecordAuditWithoutRawPackageContent(t *testing.T) {
 	handlers, _, recorder := newBackupHandlersForTest(t, "restore_handler_audit")
 	validArchive := buildRestorePackage(t, BackupManifest{
@@ -230,21 +285,23 @@ func TestBackupHandlersRestoreValidateDryRunRecordAuditWithoutRawPackageContent(
 		SourcePublicBaseURL: "https://workstation.test",
 		BackupScope:         []string{"database"},
 	})
+	validRef := stageRestorePackageRefForTest(t, handlers.RestoreService, validArchive)
+	newerSchemaRef := stageRestorePackageRefForTest(t, handlers.RestoreService, newerSchemaArchive)
 
 	validateRec := httptest.NewRecorder()
-	handlers.HandleRestoreValidate(validateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": validArchive}))
+	handlers.HandleRestoreValidate(validateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": validRef}))
 	if validateRec.Code != http.StatusOK {
 		t.Fatalf("validate status=%d body=%s", validateRec.Code, validateRec.Body.String())
 	}
 
 	dryRunRec := httptest.NewRecorder()
-	handlers.HandleRestoreDryRun(dryRunRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/dry-run", map[string]string{"package_path": validArchive}))
+	handlers.HandleRestoreDryRun(dryRunRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/dry-run", map[string]string{"package_path": validRef}))
 	if dryRunRec.Code != http.StatusOK {
 		t.Fatalf("dry-run status=%d body=%s", dryRunRec.Code, dryRunRec.Body.String())
 	}
 
 	failedValidateRec := httptest.NewRecorder()
-	handlers.HandleRestoreValidate(failedValidateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": newerSchemaArchive}))
+	handlers.HandleRestoreValidate(failedValidateRec, backupJSONHandlerRequest(http.MethodPost, "/api/v1/platform/restore/validate", map[string]string{"package_path": newerSchemaRef}))
 	if failedValidateRec.Code != http.StatusBadRequest {
 		t.Fatalf("failed validate status=%d body=%s", failedValidateRec.Code, failedValidateRec.Body.String())
 	}
@@ -290,11 +347,13 @@ func TestBackupHandlersRestoreJobsReturnRecords(t *testing.T) {
 		SourcePublicBaseURL: "https://workstation.test",
 		BackupScope:         []string{"database", "templates"},
 	})
-	validateJob, err := handlers.RestoreService.Validate(ctx, validateArchive, "user_admin")
+	validateRef := stageRestorePackageRefForTest(t, handlers.RestoreService, validateArchive)
+	dryRunRef := stageRestorePackageRefForTest(t, handlers.RestoreService, dryRunArchive)
+	validateJob, err := handlers.RestoreService.Validate(ctx, validateRef, "user_admin")
 	if err != nil {
 		t.Fatalf("validate restore package: %v", err)
 	}
-	dryRunJob, err := handlers.RestoreService.DryRun(ctx, dryRunArchive, "user_admin")
+	dryRunJob, err := handlers.RestoreService.DryRun(ctx, dryRunRef, "user_admin")
 	if err != nil {
 		t.Fatalf("dry run restore package: %v", err)
 	}
@@ -412,6 +471,32 @@ func multipartRestoreUpload(t *testing.T, fileName string, content []byte) (*byt
 		t.Fatalf("close multipart writer: %v", err)
 	}
 	return body, writer.FormDataContentType()
+}
+
+func restoreUploadViaHandler(t *testing.T, handlers BackupHandlers, archive string) map[string]any {
+	t.Helper()
+	content, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatalf("read restore package: %v", err)
+	}
+	body, contentType := multipartRestoreUpload(t, filepath.Base(archive), content)
+	req := backupHandlerRequestWithBody(http.MethodPost, "/api/v1/platform/restore/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	handlers.HandleRestoreUpload(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("restore upload status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Upload map[string]any `json:"upload"`
+	}
+	decodeBackupHandlerData(t, rec, &response)
+	if len(response.Upload) == 0 {
+		t.Fatalf("expected restore upload response, got %s", rec.Body.String())
+	}
+	return response.Upload
 }
 
 func decodeBackupHandlerData(t *testing.T, rec *httptest.ResponseRecorder, out any) {

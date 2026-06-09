@@ -135,13 +135,27 @@ type RestoreJobList struct {
 }
 
 type RestoreUpload struct {
-	FilePath  string `json:"file_path"`
-	FileName  string `json:"file_name"`
-	SizeBytes int64  `json:"size_bytes"`
+	UploadID        string `json:"upload_id"`
+	UploadedFileRef string `json:"uploaded_file_ref"`
+	FilePath        string `json:"-"`
+	FileName        string `json:"file_name"`
+	SizeBytes       int64  `json:"size_bytes"`
 }
 
 type RestorePackageRequest struct {
-	PackagePath string `json:"package_path"`
+	UploadID        string `json:"upload_id"`
+	UploadedFileRef string `json:"uploaded_file_ref"`
+	PackagePath     string `json:"package_path"`
+}
+
+func (r RestorePackageRequest) UploadReference() string {
+	if r.UploadedFileRef != "" {
+		return r.UploadedFileRef
+	}
+	if r.UploadID != "" {
+		return r.UploadID
+	}
+	return r.PackagePath
 }
 
 type ChecksumFile struct {
