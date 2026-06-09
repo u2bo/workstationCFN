@@ -118,6 +118,25 @@ test("resource collection phase 2 docs describe hardware topology and energy fie
   assert.match(designSpec, /状态：已实现/);
 });
 
+test("operation audit docs describe schema api permissions and client header", () => {
+  const apiSpec = fs.readFileSync("docs/api/mvp-data-model-and-api-spec.md", "utf8");
+  const lenovoPlan = fs.readFileSync("docs/product/lenovo-requirement-gap-and-delivery-plan.md", "utf8");
+  const pageDefinition = fs.readFileSync("docs/product/mvp-page-definition.md", "utf8");
+  const architecture = fs.readFileSync("docs/architecture/project-architecture-guidelines.md", "utf8");
+
+  for (const source of [apiSpec, lenovoPlan, pageDefinition, architecture]) {
+    assert.match(source, /audit_events/);
+  }
+  assert.match(apiSpec, /GET \/api\/v1\/audit-events/);
+  assert.match(apiSpec, /GET \/api\/v1\/audit-events\/export\.csv/);
+  assert.match(apiSpec, /audit:view/);
+  assert.match(apiSpec, /audit:export/);
+  assert.match(apiSpec, /X-Workstation-Client/);
+  assert.match(pageDefinition, /audit:view/);
+  assert.match(pageDefinition, /audit:export/);
+  assert.match(lenovoPlan, /operation audit|操作审计|audit_events/);
+});
+
 test("control plane and agent include upgrade and uninstall scripts", () => {
   const controlUninstall = fs.readFileSync("scripts/uninstall-control-plane.sh", "utf8");
   const agentUninstall = fs.readFileSync("scripts/uninstall-agent.sh", "utf8");

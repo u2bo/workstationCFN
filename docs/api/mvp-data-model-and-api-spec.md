@@ -594,6 +594,45 @@ Docker 首次安装状态表。每个控制台实例只保留一条 `id = platfo
 - `idx_compute_pools_admission(status, schedulable, maintenance_enabled)`
 - `idx_compute_pools_default_queue(default_queue_id)`
 
+### 5.20 audit_events
+
+操作审计事件表。该表只记录平台管理操作，不记录 Agent 心跳、资源指标、硬件拓扑上报、健康轮询和后台同步事件。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | TEXT | PK | 审计事件 ID |
+| event_time | INTEGER | NOT NULL | 事件发生时间，Unix 毫秒 |
+| request_id | TEXT | NULL | 请求链路 ID |
+| actor_user_id | TEXT | NULL | 操作人用户 ID |
+| actor_username | TEXT | NULL | 操作人账号 |
+| actor_display_name | TEXT | NULL | 操作人展示名 |
+| actor_role_code | TEXT | NULL | 操作人角色编码快照 |
+| client_type | TEXT | NOT NULL | 访问客户端类型，如 `web_console/api_client/install_wizard/system_setup/unknown` |
+| client_name | TEXT | NOT NULL | 访问客户端展示名 |
+| user_agent | TEXT | NULL | User-Agent，最长保留 512 字符 |
+| ip_address | TEXT | NULL | 客户端 IP |
+| module | TEXT | NOT NULL | 业务模块，如 `auth/users/roles/nodes/services/compute_tasks` |
+| action | TEXT | NOT NULL | 操作动作，如 `create/update/delete/login/export` |
+| object_type | TEXT | NOT NULL | 操作对象类型 |
+| object_id | TEXT | NULL | 操作对象 ID |
+| object_name | TEXT | NULL | 操作对象名称快照 |
+| result | TEXT | NOT NULL | `success/failure/denied` |
+| failure_reason | TEXT | NULL | 失败或拒绝原因 |
+| change_summary_json | TEXT | NOT NULL DEFAULT '{}' | 变更摘要 JSON，写入前必须脱敏 |
+| metadata_json | TEXT | NOT NULL DEFAULT '{}' | 低风险上下文 JSON，写入前必须脱敏 |
+| created_at | INTEGER | NOT NULL | 入库时间，Unix 毫秒 |
+
+建议索引：
+
+- `idx_audit_events_time(event_time DESC)`
+- `idx_audit_events_actor_time(actor_user_id, event_time DESC)`
+- `idx_audit_events_module_action_time(module, action, event_time DESC)`
+- `idx_audit_events_object_time(object_type, object_id, event_time DESC)`
+- `idx_audit_events_result_time(result, event_time DESC)`
+- `idx_audit_events_client_time(client_type, event_time DESC)`
+
+敏感字段不得进入 `change_summary_json`、`metadata_json` 或 CSV，包括 `password`、`token`、`refresh_token`、`join_token`、`k3s_token`、`secret`、`api_key`、`private_key`、`registry_password`、`authorization`、`cookie`。
+
 ## 6. API 通用约定
 
 ### 6.1 Base Path
@@ -666,6 +705,12 @@ Agent API 使用节点注册后获得的 Agent token。
 
 ```http
 Authorization: Bearer <agent_token>
+```
+
+控制台请求应带访问客户端标识，审计模块用它识别来源：
+
+```http
+X-Workstation-Client: web_console
 ```
 
 ## 7. Auth API
@@ -1747,7 +1792,96 @@ PATCH /api/v1/compute-pools/{pool_id}
 - 服务部署前检查需要把准入失败写入 `pool_admission`，前端展示禁用原因，不允许用户误选。
 - 任务提交时若算力池设置了可用默认队列，应自动关联 `default_queue_id`；默认队列不可用时返回 `DEFAULT_QUEUE_UNAVAILABLE`。
 
-## 20. 待确认问题
+## 20. Operation Audit API
+
+本节接口支撑“运维管理 > 操作审计”页面，用于按操作人、客户端、模块、动作、对象和结果检索平台管理操作。
+
+### 20.1 查询审计事件列表
+
+```http
+GET /api/v1/audit-events?page=1&page_size=20&module=nodes&result=success
+```
+
+权限：`audit:view`。
+
+查询参数：
+
+| 参数 | 说明 |
+|---|---|
+| page | 页码，默认 1 |
+| page_size | 每页数量，默认 20 |
+| start_time | 开始时间，RFC3339 |
+| end_time | 结束时间，RFC3339 |
+| actor_user_id | 操作人用户 ID |
+| client_type | 客户端类型 |
+| module | 模块 |
+| action | 动作 |
+| object_type | 对象类型 |
+| result | `success/failure/denied` |
+| q | 关键词，匹配操作人、对象、请求 ID |
+
+响应：
+
+```json
+{
+  "data": [
+    {
+      "id": "audit_01",
+      "event_time": "2026-06-09T10:20:30+08:00",
+      "actor_username": "admin",
+      "client_type": "web_console",
+      "client_name": "Web 控制台",
+      "ip_address": "10.0.0.8",
+      "module": "nodes",
+      "action": "delete",
+      "object_type": "node",
+      "object_id": "node_01",
+      "object_name": "gpu-worker-01",
+      "result": "success",
+      "request_id": "req_01"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total": 1
+  }
+}
+```
+
+### 20.2 查询审计事件详情
+
+```http
+GET /api/v1/audit-events/{audit_event_id}
+```
+
+权限：`audit:view`。
+
+详情响应在列表字段基础上增加 `actor_role_code`、`user_agent`、`change_summary`、`metadata` 和 `created_at`。
+
+### 20.3 导出审计 CSV
+
+```http
+GET /api/v1/audit-events/export.csv?module=services&result=failure
+```
+
+权限：`audit:export`。
+
+导出规则：
+
+- 使用当前筛选条件。
+- 最大导出 10,000 行。
+- CSV 使用 UTF-8 BOM，便于 Windows Excel 打开。
+- 导出本身记录一条 `audit/export/success` 或 `audit/export/failure` 事件。
+- CSV 中同样不得出现密码、token、私钥等敏感值。
+
+### 20.4 审计范围
+
+第一版记录平台管理操作：登录/退出、用户管理、角色权限、平台初始化与运行配置、节点接入令牌、节点标签/隔离/恢复/删除、服务部署与启停删、算力任务、算力池、队列、额度和调度策略。
+
+第一版不记录：Agent 心跳、指标上报、加速器上报、硬件拓扑上报、诊断批量上报、健康轮询和后台同步。
+
+## 21. 待确认问题
 
 1. Embedding/Rerank 自维护服务镜像的最终仓库名。
 

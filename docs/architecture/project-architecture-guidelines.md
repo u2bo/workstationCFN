@@ -128,7 +128,7 @@ permissions.go
 | `nodes` | 节点注册、心跳、指标、加速器、诊断、发现、接入令牌、安装报告、删除、隔离、详情 |
 | `services` | 服务模板、部署、启停删、运行态、健康、日志、事件、参数解析 |
 | `compute` | 任务、算力池、队列、额度、预留、调度策略、runner、worker |
-| `observability` | 总览、告警、日志中心、运维快照 |
+| `observability` | 总览、告警、日志中心、运维快照、操作审计 `audit_events` |
 | `platform` | k3s/kubectl、控制面安装、Agent 接入命令、平台部署规则 |
 | `topology` | 资源拓扑图、节点/服务/任务/池/队列/告警关系 |
 | `shared` | 跨领域小型通用值、状态 helper、不可放置业务规则 |
