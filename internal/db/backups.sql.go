@@ -341,6 +341,34 @@ func (q *Queries) UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJob
 	return result.RowsAffected()
 }
 
+const updateBackupPolicyRunStatus = `-- name: UpdateBackupPolicyRunStatus :execrows
+UPDATE backup_policies
+SET last_run_at = ?, last_status = ?, updated_at = ?, updated_by = ?
+WHERE id = ?
+`
+
+type UpdateBackupPolicyRunStatusParams struct {
+	LastRunAt  sql.NullInt64 `db:"last_run_at" json:"last_run_at"`
+	LastStatus string        `db:"last_status" json:"last_status"`
+	UpdatedAt  int64         `db:"updated_at" json:"updated_at"`
+	UpdatedBy  string        `db:"updated_by" json:"updated_by"`
+	ID         string        `db:"id" json:"id"`
+}
+
+func (q *Queries) UpdateBackupPolicyRunStatus(ctx context.Context, arg UpdateBackupPolicyRunStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateBackupPolicyRunStatus,
+		arg.LastRunAt,
+		arg.LastStatus,
+		arg.UpdatedAt,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateRestoreJobStatus = `-- name: UpdateRestoreJobStatus :exec
 UPDATE restore_jobs
 SET status = ?, manifest_json = ?, precheck_report_json = ?, impact_summary_json = ?,

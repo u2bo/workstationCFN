@@ -63,5 +63,10 @@ ON CONFLICT(id) DO UPDATE SET
   updated_at = excluded.updated_at,
   updated_by = excluded.updated_by;
 
+-- name: UpdateBackupPolicyRunStatus :execrows
+UPDATE backup_policies
+SET last_run_at = ?, last_status = ?, updated_at = ?, updated_by = ?
+WHERE id = ?;
+
 -- name: GetBackupPolicy :one
 SELECT * FROM backup_policies WHERE id = ?;

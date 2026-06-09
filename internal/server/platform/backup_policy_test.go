@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -250,6 +252,159 @@ func TestBackupSchedulerRunsScheduledBackupAndRetentionCleanupWhenDue(t *testing
 	}
 }
 
+func TestBackupSchedulerRunStatusDoesNotOverwriteConcurrentPolicyUpdate(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local)
+	env := newBackupSchedulerPolicyTest(t, "backup_policy_concurrent_update", now)
+	backupStarted := make(chan struct{})
+	resumeBackup := make(chan struct{})
+	var startedOnce sync.Once
+	env.scheduler.Service.SnapshotSQLite = func(ctx context.Context, sqlDB *sql.DB, targetPath string) error {
+		startedOnce.Do(func() { close(backupStarted) })
+		select {
+		case <-resumeBackup:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return SnapshotSQLite(ctx, sqlDB, targetPath)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- env.scheduler.RunDueOnce(ctx)
+	}()
+	select {
+	case <-backupStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("scheduled backup did not start")
+	}
+
+	updatedPolicy := env.policy
+	updatedPolicy.Enabled = false
+	updatedPolicy.ScheduleType = "weekly"
+	updatedPolicy.ScheduleTime = "23:30"
+	updatedPolicy.ScheduleWeekday = 5
+	updatedPolicy.RetentionCount = 99
+	updatedPolicy.RetentionDays = 120
+	updatedPolicy.BackupDir = t.TempDir()
+	updatedPolicy.CapacityWarningBytes = 42
+	updatedPolicy.UpdatedAtMillis = now.Add(time.Minute).UnixMilli()
+	updatedPolicy.UpdatedBy = "user_admin"
+	if err := env.store.UpsertPolicy(ctx, updatedPolicy); err != nil {
+		t.Fatalf("upsert concurrent policy update: %v", err)
+	}
+
+	close(resumeBackup)
+	if err := <-done; err != nil {
+		t.Fatalf("run due once: %v", err)
+	}
+
+	gotPolicy, err := env.store.GetOrDefaultPolicy(ctx, RuntimeEnvironment{}, now.UnixMilli())
+	if err != nil {
+		t.Fatalf("get policy after scheduler completion: %v", err)
+	}
+	if gotPolicy.Enabled != updatedPolicy.Enabled ||
+		gotPolicy.ScheduleType != updatedPolicy.ScheduleType ||
+		gotPolicy.ScheduleTime != updatedPolicy.ScheduleTime ||
+		gotPolicy.ScheduleWeekday != updatedPolicy.ScheduleWeekday ||
+		gotPolicy.RetentionCount != updatedPolicy.RetentionCount ||
+		gotPolicy.RetentionDays != updatedPolicy.RetentionDays ||
+		gotPolicy.BackupDir != updatedPolicy.BackupDir ||
+		gotPolicy.CapacityWarningBytes != updatedPolicy.CapacityWarningBytes {
+		t.Fatalf("scheduler run status update overwrote concurrent policy config:\n got: %+v\nwant config from: %+v", gotPolicy, updatedPolicy)
+	}
+	if gotPolicy.LastRunAtMillis == nil || *gotPolicy.LastRunAtMillis != now.UnixMilli() || gotPolicy.LastStatus != string(JobSucceeded) {
+		t.Fatalf("expected scheduler runtime status to be recorded, got %+v", gotPolicy)
+	}
+}
+
+func TestBackupSchedulerSerializesConcurrentDueRuns(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, time.June, 9, 2, 0, 0, 0, time.Local)
+	env := newBackupSchedulerPolicyTest(t, "backup_concurrent_unused", now)
+	env.scheduler.Service.SQLDB.SetMaxOpenConns(1)
+	env.scheduler.Service.NewID = sequentialBackupID("backup_concurrent")
+	env.scheduler.Service.NowMillis = func(context.Context) int64 { return now.UnixMilli() }
+	env.scheduler.Service.SnapshotSQLite = func(ctx context.Context, sqlDB *sql.DB, targetPath string) error {
+		time.Sleep(50 * time.Millisecond)
+		return SnapshotSQLite(ctx, sqlDB, targetPath)
+	}
+
+	const runs = 8
+	start := make(chan struct{})
+	errs := make(chan error, runs)
+	var wg sync.WaitGroup
+	for i := 0; i < runs; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- env.scheduler.RunDueOnce(ctx)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent RunDueOnce returned error: %v", err)
+		}
+	}
+
+	jobs, err := env.store.ListBackupJobs(ctx, 1, 20)
+	if err != nil {
+		t.Fatalf("list backup jobs: %v", err)
+	}
+	if jobs.Total != 1 {
+		t.Fatalf("expected one scheduled backup from concurrent RunDueOnce calls, got %+v", jobs.Items)
+	}
+	if jobs.Items[0].JobType != BackupJobScheduled || jobs.Items[0].Status != JobSucceeded {
+		t.Fatalf("expected the single scheduled backup to succeed, got %+v", jobs.Items[0])
+	}
+}
+
+func TestBackupSchedulerStartReportsRunDueErrors(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	if err := sqlDB.Close(); err != nil {
+		t.Fatalf("close test database: %v", err)
+	}
+	errs := make(chan error, 1)
+	scheduler := BackupScheduler{
+		Service:      BackupService{Store: store},
+		Store:        store,
+		TickInterval: time.Millisecond,
+		OnError: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		scheduler.Start(ctx)
+	}()
+
+	select {
+	case err := <-errs:
+		if err == nil || !strings.Contains(err.Error(), "closed") {
+			t.Fatalf("expected database closed error from scheduler Start, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected scheduler Start to report RunDueOnce error")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("scheduler Start did not stop after context cancellation")
+	}
+}
+
 func TestBackupSchedulerUsesLastRunAtToAvoidDuplicateDailyRun(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, time.June, 9, 3, 0, 0, 0, time.Local)
@@ -424,6 +579,20 @@ func createBackupPolicyJob(t *testing.T, ctx context.Context, store BackupStore,
 		t.Fatalf("create backup job %s: %v", id, err)
 	}
 	return job
+}
+
+func sequentialBackupID(idPrefix string) func(string) (string, error) {
+	var mu sync.Mutex
+	index := 0
+	return func(prefix string) (string, error) {
+		if prefix != "backup" {
+			return "", errors.New("unexpected id prefix: " + prefix)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		index++
+		return fmt.Sprintf("%s_%02d", idPrefix, index), nil
+	}
 }
 
 func assertBackupPolicyFieldError(t *testing.T, err error, field string) {

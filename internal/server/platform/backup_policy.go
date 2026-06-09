@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -246,9 +248,13 @@ type BackupScheduler struct {
 	Clock        func() time.Time
 	Locker       MaintenanceLocker
 	TickInterval time.Duration
+	OnError      func(error)
+
+	runMu   sync.Mutex
+	running bool
 }
 
-func (s BackupScheduler) Start(ctx context.Context) {
+func (s *BackupScheduler) Start(ctx context.Context) {
 	ticker := time.NewTicker(s.tickInterval())
 	defer ticker.Stop()
 	for {
@@ -256,12 +262,18 @@ func (s BackupScheduler) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = s.RunDueOnce(ctx)
+			if err := s.RunDueOnce(ctx); err != nil {
+				s.reportError(err)
+			}
 		}
 	}
 }
 
-func (s BackupScheduler) RunDueOnce(ctx context.Context) error {
+func (s *BackupScheduler) RunDueOnce(ctx context.Context) error {
+	if !s.tryBeginRun() {
+		return nil
+	}
+	defer s.finishRun()
 	now := s.now().Local()
 	store := s.store()
 	policy, err := store.GetOrDefaultPolicy(ctx, s.Service.Env, now.UnixMilli())
@@ -296,7 +308,7 @@ func (s BackupScheduler) RunDueOnce(ctx context.Context) error {
 	}
 	policy.UpdatedAtMillis = now.UnixMilli()
 	policy.UpdatedBy = backupSchedulerActor
-	if err := store.UpsertPolicy(ctx, policy); err != nil {
+	if err := store.UpdatePolicyRunStatus(ctx, policy.ID, *policy.LastRunAtMillis, policy.LastStatus, policy.UpdatedAtMillis, policy.UpdatedBy); err != nil {
 		if runErr != nil {
 			return fmt.Errorf("%w; failed to update backup policy run status: %v", runErr, err)
 		}
@@ -312,21 +324,48 @@ func (s BackupScheduler) RunDueOnce(ctx context.Context) error {
 	return err
 }
 
-func (s BackupScheduler) now() time.Time {
+func (s *BackupScheduler) tryBeginRun() bool {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	if s.running {
+		return false
+	}
+	s.running = true
+	return true
+}
+
+func (s *BackupScheduler) finishRun() {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	s.running = false
+}
+
+func (s *BackupScheduler) reportError(err error) {
+	if err == nil {
+		return
+	}
+	if s.OnError != nil {
+		s.OnError(err)
+		return
+	}
+	log.Printf("backup scheduler run failed: %v", err)
+}
+
+func (s *BackupScheduler) now() time.Time {
 	if s.Clock != nil {
 		return s.Clock()
 	}
 	return time.Now()
 }
 
-func (s BackupScheduler) store() BackupStore {
+func (s *BackupScheduler) store() BackupStore {
 	if s.Store.q != nil {
 		return s.Store
 	}
 	return s.Service.Store
 }
 
-func (s BackupScheduler) tickInterval() time.Duration {
+func (s *BackupScheduler) tickInterval() time.Duration {
 	if s.TickInterval > 0 {
 		return s.TickInterval
 	}

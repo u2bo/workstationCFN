@@ -132,6 +132,7 @@ type Querier interface {
 	SumActiveComputeReservationsByNode(ctx context.Context, nodeID string) (SumActiveComputeReservationsByNodeRow, error)
 	SumActiveComputeReservationsByUserScope(ctx context.Context, arg SumActiveComputeReservationsByUserScopeParams) (SumActiveComputeReservationsByUserScopeRow, error)
 	UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) (int64, error)
+	UpdateBackupPolicyRunStatus(ctx context.Context, arg UpdateBackupPolicyRunStatusParams) (int64, error)
 	UpdateComputePool(ctx context.Context, arg UpdateComputePoolParams) error
 	UpdateComputeQueue(ctx context.Context, arg UpdateComputeQueueParams) error
 	UpdateComputeQuotaPolicy(ctx context.Context, arg UpdateComputeQuotaPolicyParams) error

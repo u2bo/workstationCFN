@@ -170,6 +170,23 @@ func (s BackupStore) UpsertPolicy(ctx context.Context, policy BackupPolicy) erro
 	})
 }
 
+func (s BackupStore) UpdatePolicyRunStatus(ctx context.Context, id string, lastRunAtMillis int64, lastStatus string, updatedAtMillis int64, updatedBy string) error {
+	rows, err := s.q.UpdateBackupPolicyRunStatus(ctx, db.UpdateBackupPolicyRunStatusParams{
+		LastRunAt:  sqlNullInt64Ptr(&lastRunAtMillis),
+		LastStatus: lastStatus,
+		UpdatedAt:  updatedAtMillis,
+		UpdatedBy:  updatedBy,
+		ID:         backupPolicyID(id),
+	})
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 func backupPolicyFromDB(row db.BackupPolicy) BackupPolicy {
 	return BackupPolicy{
 		ID:                   row.ID,
