@@ -16,6 +16,7 @@ const (
 	defaultRestoreMaxUploadBytes        int64 = 1024 * 1024 * 1024
 	restoreUploadMultipartOverheadBytes int64 = 1024 * 1024
 	RestoreRequiresRestartCode                = "RESTORE_REQUIRES_RESTART"
+	RestoreMaintenanceLockRequiredCode        = "MAINTENANCE_LOCK_REQUIRED"
 )
 
 type RestoreService struct {
@@ -180,7 +181,7 @@ func (s RestoreService) DryRun(ctx context.Context, uploadRef string, actorID st
 func (s RestoreService) ExecuteCurrentRestore(ctx context.Context, uploadRef string, actorID string) (RestoreJob, error) {
 	lock := s.MaintenanceLock
 	if lock == nil {
-		lock = NewMaintenanceLock()
+		return RestoreJob{}, RestoreExecutionError{Code: RestoreMaintenanceLockRequiredCode, Message: "restore execution requires the shared maintenance lock"}
 	}
 	release, acquired := lock.TryAcquire("restore_current")
 	if !acquired {

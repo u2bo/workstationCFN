@@ -722,6 +722,34 @@ func TestRestoreExecuteRejectsWhenMaintenanceLockHeld(t *testing.T) {
 	}
 }
 
+func TestRestoreExecuteRequiresSharedMaintenanceLock(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	service := restoreExecuteServiceForTest(t, sqlDB, store, "restore_execute_missing_lock", 20)
+	service.MaintenanceLock = nil
+	ref := stageRestorePackageRefForTest(t, service, buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_execute_missing_lock",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	}))
+
+	job, err := service.ExecuteCurrentRestore(ctx, ref, "user_admin")
+
+	if err == nil || !strings.Contains(err.Error(), "MAINTENANCE_LOCK_REQUIRED") {
+		t.Fatalf("expected shared maintenance lock requirement, job=%+v err=%v", job, err)
+	}
+	jobs, listErr := store.ListRestoreJobs(ctx, 1, 20)
+	if listErr != nil {
+		t.Fatalf("list restore jobs: %v", listErr)
+	}
+	if jobs.Total != 0 {
+		t.Fatalf("restore should be rejected before creating a job without shared lock, got %+v", jobs)
+	}
+}
+
 func TestRestoreExecuteRevalidatesPackageBeforeSnapshot(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newBackupStoreTestDB(t)
