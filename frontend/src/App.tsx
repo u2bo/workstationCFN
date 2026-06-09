@@ -3,6 +3,7 @@ import { App as AntdApp, AutoComplete, Button, ConfigProvider, Dropdown, Input, 
 import {
   AlertOutlined,
   AppstoreOutlined,
+  AuditOutlined,
   CalendarOutlined,
   ClusterOutlined,
   ControlOutlined,
@@ -28,6 +29,7 @@ import { buildNavItems, firstAllowedRoute, flattenNavItems, selectedMenuKey, typ
 import { filterGlobalSearchGroups, summarizeGlobalHeaderMetrics, type GlobalSearchResult } from "./app-shell-global-search";
 import { useHashRoute } from "./hooks/useHashRoute";
 import { AlertsPage } from "./pages/AlertsPage";
+import { AuditEventsPage } from "./pages/AuditEventsPage";
 import { AuthPage } from "./pages/AuthPage";
 import { ComputePoolDetailPage } from "./pages/ComputePoolDetailPage";
 import { ComputePoolsPage } from "./pages/ComputePoolsPage";
@@ -80,6 +82,7 @@ const menuIcons: Record<string, ReactNode> = {
   "ops-overview": <FundProjectionScreenOutlined />,
   alerts: <AlertOutlined />,
   logs: <FileSearchOutlined />,
+  audit: <AuditOutlined />,
   users: <UserOutlined />,
   roles: <KeyOutlined />,
   "ops-management": <ControlOutlined />,
@@ -202,6 +205,9 @@ function RoutedPage({ hash, navigate, user }: { hash: string; navigate: (next: s
   }
   if (hash === "#/logs") {
     return hasPermission(user, permissionCodes.logsView) ? <LogsPage /> : <AccessDenied navigate={navigate} user={user} />;
+  }
+  if (hash === "#/audit-events") {
+    return hasPermission(user, permissionCodes.auditView) ? <AuditEventsPage /> : <AccessDenied navigate={navigate} user={user} />;
   }
   if (hash === "#/users") {
     return hasPermission(user, permissionCodes.usersView) ? <UsersPage navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;

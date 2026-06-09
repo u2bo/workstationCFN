@@ -1,6 +1,8 @@
 import type {
   ApiUser,
   AgentInstallReportsResponse,
+  AuditEventDetail,
+  AuditEventsResponse,
   AuthResponse,
   BootstrapState,
   ComputeTask,
@@ -105,6 +107,7 @@ async function doRequest<T>(path: string, options: RequestInit & { auth?: boolea
   const token = options.auth === false ? "" : getStoredToken();
   const headers = new Headers(options.headers);
   headers.set("content-type", "application/json");
+  headers.set("x-workstation-client", "web_console");
   if (token) headers.set("authorization", `Bearer ${token}`);
 
   const response = await fetch(path, {
@@ -161,6 +164,15 @@ async function request<T>(path: string, options: RequestInit & { auth?: boolean;
     await refreshAccessToken();
     return doRequest<T>(path, { ...options, retryOnUnauthorized: false });
   }
+}
+
+function queryString(params?: Record<string, string | number | undefined>) {
+  const search = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") search.set(key, String(value));
+  });
+  const text = search.toString();
+  return text ? `?${text}` : "";
 }
 
 export const apiClient = {
@@ -235,6 +247,11 @@ export const apiClient = {
   },
   platformLogsSummary: () => request<PlatformLogsSummary>("/api/v1/logs/summary"),
   opsWorkbench: () => request<OpsWorkbenchData>("/api/v1/ops/workbench"),
+  auditEvents: (params?: Record<string, string | number | undefined>) =>
+    request<AuditEventsResponse>(`/api/v1/audit-events${queryString(params)}`),
+  auditEvent: (id: string) => request<AuditEventDetail>(`/api/v1/audit-events/${id}`),
+  auditEventsExportUrl: (params?: Record<string, string | number | undefined>) =>
+    `/api/v1/audit-events/export.csv${queryString(params)}`,
   deleteNode: (id: string) => request<{ ok: boolean }>(`/api/v1/nodes/${id}`, { method: "DELETE" }),
   saveNodeLabels: (id: string, labels: Record<string, unknown>) =>
     request<WorkstationNode>(`/api/v1/nodes/${id}/labels`, { method: "PATCH", body: JSON.stringify({ labels }) }),

@@ -43,6 +43,8 @@ export const permissionCodes = {
   alertsAcknowledge: "alerts:ack",
   alertsResolve: "alerts:resolve",
   logsView: "logs:view",
+  auditView: "audit:view",
+  auditExport: "audit:export",
   opsView: "ops:view",
   usersView: "users:view",
   usersCreate: "users:create",
@@ -79,6 +81,8 @@ export const permissionLabels: Record<string, string> = {
   [permissionCodes.alertsAcknowledge]: "确认告警",
   [permissionCodes.alertsResolve]: "恢复告警",
   [permissionCodes.logsView]: "查看日志中心",
+  [permissionCodes.auditView]: "查看操作审计",
+  [permissionCodes.auditExport]: "导出操作审计",
   [permissionCodes.opsView]: "查看运维管理",
   [permissionCodes.usersView]: "查看用户",
   [permissionCodes.usersCreate]: "创建用户",
@@ -126,6 +130,7 @@ export const permissionGroupLabels: Record<string, string> = {
   ops: "运维总览",
   alerts: "告警中心",
   logs: "日志中心",
+  audit: "操作审计",
   users: "用户管理",
   roles: "角色管理",
   other: "其他"
@@ -145,6 +150,7 @@ export const permissionGroupOrder = [
   "ops",
   "alerts",
   "logs",
+  "audit",
   "users",
   "roles",
   "other"
@@ -162,6 +168,7 @@ export function permissionGroupKey(permission: string) {
   if (permission === permissionCodes.nodesJoin) return "platform";
   if (permission.startsWith("platform.server.")) return "platform";
   if (permission.startsWith("tasks:scheduler") || permission === permissionCodes.tasksReservationsView) return "tasks-scheduler-policy";
+  if (permission.startsWith("audit:")) return "audit";
   return permission.split(":")[0] || "other";
 }
 

@@ -16,6 +16,7 @@ const permissionCodes = {
   tasksSchedulerView: "tasks:scheduler:view",
   alertsView: "alerts:view",
   logsView: "logs:view",
+  auditView: "audit:view",
   opsView: "ops:view",
   usersView: "users:view",
   rolesView: "roles:view"
@@ -24,6 +25,7 @@ const permissionCodes = {
 test("selectedMenuKey matches the routes", () => {
   assert.equal(selectedMenuKey("#/alerts"), "alerts");
   assert.equal(selectedMenuKey("#/logs"), "logs");
+  assert.equal(selectedMenuKey("#/audit-events"), "audit-events");
   assert.equal(selectedMenuKey("#/ops"), "ops");
   assert.equal(selectedMenuKey("#/compute-quotas/demo"), "compute-quotas");
   assert.equal(selectedMenuKey("#/compute-queues/demo"), "compute-queues");
@@ -36,6 +38,7 @@ test("firstAllowedRoute prefers dashboard and falls back through pages", () => {
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.dashboardView] }), "#/dashboard");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.opsView] }), "#/ops");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.logsView] }), "#/logs");
+  assert.equal(firstAllowedRoute({ permissions: [permissionCodes.auditView] }), "#/audit-events");
   assert.equal(firstAllowedRoute({ permissions: [] }), "#/login");
 });
 
@@ -46,6 +49,7 @@ test("buildNavItems exposes items only when allowed", () => {
       permissionCodes.nodesView,
       permissionCodes.alertsView,
       permissionCodes.logsView,
+      permissionCodes.auditView,
       permissionCodes.opsView
     ]
   });
@@ -54,7 +58,7 @@ test("buildNavItems exposes items only when allowed", () => {
     allItems.map((item) => item.key),
     ["dashboard", "nodes", "ops-management"]
   );
-  assert.deepEqual(allItems.find((item) => item.key === "ops-management")?.children?.map((item) => item.key), ["ops", "alerts", "logs"]);
+  assert.deepEqual(allItems.find((item) => item.key === "ops-management")?.children?.map((item) => item.key), ["ops", "alerts", "logs", "audit-events"]);
 
   const limitedItems = buildNavItems({ permissions: [permissionCodes.nodesView] });
   assert.deepEqual(limitedItems.map((item) => item.key), ["nodes"]);
@@ -87,6 +91,7 @@ test("buildNavItems uses the updated management labels", () => {
       permissionCodes.opsView,
       permissionCodes.alertsView,
       permissionCodes.logsView,
+      permissionCodes.auditView,
       permissionCodes.usersView,
       permissionCodes.rolesView
     ]
@@ -94,7 +99,7 @@ test("buildNavItems uses the updated management labels", () => {
 
   assert.deepEqual(items.map((item) => item.label), ["算力池化", "队列管理", "节点管理", "平台管理", "调度策略", "额度管理", "服务管理", "任务管理", "运维管理", "系统管理"]);
   assert.deepEqual(items.find((item) => item.key === "platform")?.children?.map((item) => item.label), ["接入部署", "服务状态配置"]);
-  assert.deepEqual(items.find((item) => item.key === "ops-management")?.children?.map((item) => item.label), ["运维总览", "告警中心", "日志中心"]);
+  assert.deepEqual(items.find((item) => item.key === "ops-management")?.children?.map((item) => item.label), ["运维总览", "告警中心", "日志中心", "操作审计"]);
   assert.deepEqual(items.find((item) => item.key === "system-management")?.children?.map((item) => item.label), ["用户管理", "角色管理"]);
 });
 
@@ -110,6 +115,7 @@ test("grouped menu parent icons are distinct from their child page icons", () =>
       permissionCodes.opsView,
       permissionCodes.alertsView,
       permissionCodes.logsView,
+      permissionCodes.auditView,
       permissionCodes.usersView,
       permissionCodes.rolesView
     ]
@@ -141,6 +147,7 @@ test("buildNavItems follows the final MVP menu order for full access", () => {
       permissionCodes.opsView,
       permissionCodes.alertsView,
       permissionCodes.logsView,
+      permissionCodes.auditView,
       permissionCodes.usersView,
       permissionCodes.rolesView
     ]
@@ -172,6 +179,7 @@ test("resource topology is available after overview in the main navigation", () 
       permissionCodes.opsView,
       permissionCodes.alertsView,
       permissionCodes.logsView,
+      permissionCodes.auditView,
       permissionCodes.usersView,
       permissionCodes.rolesView
     ]

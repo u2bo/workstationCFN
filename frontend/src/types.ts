@@ -889,6 +889,43 @@ export interface PlatformLogsSummary {
   by_severity: Record<string, number>;
 }
 
+export interface AuditEvent {
+  id: string;
+  event_time: string;
+  actor_user_id?: string;
+  actor_username?: string;
+  actor_display_name?: string;
+  client_type: string;
+  client_name: string;
+  ip_address?: string;
+  module: string;
+  action: string;
+  object_type: string;
+  object_id?: string;
+  object_name?: string;
+  result: string;
+  failure_reason?: string;
+  request_id?: string;
+}
+
+export interface AuditEventDetail extends AuditEvent {
+  actor_role_code?: string;
+  user_agent?: string;
+  change_summary?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  created_at?: string;
+}
+
+export interface AuditEventsResponse {
+  items: AuditEvent[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
+}
+
 export interface ResourceTopologySummary {
   pool_count?: number;
   node_count?: number;

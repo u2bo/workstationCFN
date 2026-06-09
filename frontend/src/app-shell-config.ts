@@ -16,6 +16,8 @@ const permissionCodes = {
   platformServerView: "platform.server.view",
   alertsView: "alerts:view",
   logsView: "logs:view",
+  auditView: "audit:view",
+  auditExport: "audit:export",
   opsView: "ops:view",
   usersView: "users:view",
   rolesView: "roles:view"
@@ -46,6 +48,7 @@ export function selectedMenuKey(hash: string) {
   if (hash.startsWith("#/compute-pools")) return "compute-pools";
   if (hash.startsWith("#/alerts")) return "alerts";
   if (hash.startsWith("#/logs")) return "logs";
+  if (hash.startsWith("#/audit-events")) return "audit-events";
   if (hash.startsWith("#/ops")) return "ops";
   if (hash.startsWith("#/users")) return "users";
   if (hash.startsWith("#/roles")) return "roles";
@@ -67,6 +70,7 @@ export function firstAllowedRoute(user: UserLike | null | undefined) {
   if (hasPermission(user, permissionCodes.opsView)) return "#/ops";
   if (hasPermission(user, permissionCodes.alertsView)) return "#/alerts";
   if (hasPermission(user, permissionCodes.logsView)) return "#/logs";
+  if (hasPermission(user, permissionCodes.auditView)) return "#/audit-events";
   if (hasPermission(user, permissionCodes.usersView)) return "#/users";
   if (hasPermission(user, permissionCodes.rolesView)) return "#/roles";
   return "#/login";
@@ -121,6 +125,9 @@ export function buildNavItems(user: UserLike | null | undefined): NavItemDefinit
   }
   if (hasPermission(user, permissionCodes.logsView)) {
     opsChildren.push({ key: "logs", icon: "logs", label: "日志中心", route: "#/logs" });
+  }
+  if (hasPermission(user, permissionCodes.auditView)) {
+    opsChildren.push({ key: "audit-events", icon: "audit", label: "操作审计", route: "#/audit-events" });
   }
   if (opsChildren.length) {
     items.push({ key: "ops-management", icon: "ops-management", label: "运维管理", route: opsChildren[0].route, children: opsChildren });
