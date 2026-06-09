@@ -5,7 +5,7 @@ INSERT INTO backup_jobs (
   started_at, finished_at, created_by, created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: UpdateBackupJobStatus :exec
+-- name: UpdateBackupJobStatus :execrows
 UPDATE backup_jobs
 SET status = ?, backup_file_name = ?, backup_file_path = ?, backup_size_bytes = ?,
     manifest_json = ?, checksum_json = ?, failure_reason = ?, started_at = ?,
@@ -21,7 +21,7 @@ SELECT * FROM backup_jobs ORDER BY created_at DESC LIMIT ? OFFSET ?;
 -- name: CountBackupJobs :one
 SELECT COUNT(*) FROM backup_jobs;
 
--- name: DeleteBackupJob :exec
+-- name: DeleteBackupJob :execrows
 DELETE FROM backup_jobs WHERE id = ?;
 
 -- name: CreateRestoreJob :exec

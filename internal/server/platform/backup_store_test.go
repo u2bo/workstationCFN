@@ -248,6 +248,60 @@ func TestBackupStoreMarkBackupJobUpdatesStatusAndArtifacts(t *testing.T) {
 	}
 }
 
+func TestBackupStoreMarkMissingBackupJobReturnsNoRows(t *testing.T) {
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+
+	err := store.MarkBackupJob(context.Background(), BackupJob{
+		ID:              "backup_missing",
+		JobType:         BackupJobManual,
+		Status:          JobFailed,
+		CreatedAtMillis: 1000,
+		UpdatedAtMillis: 2000,
+	})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+}
+
+func TestBackupStoreDeleteMissingBackupJobReturnsNoRows(t *testing.T) {
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+
+	err := store.DeleteBackupJob(context.Background(), "backup_missing")
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+}
+
+func TestBackupStoreEmptyChecksumsRoundTripUsesEmptyFiles(t *testing.T) {
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	job := BackupJob{
+		ID:              "backup_empty_checksums",
+		JobType:         BackupJobManual,
+		Status:          JobSucceeded,
+		BackupScope:     []string{"database"},
+		CreatedBy:       "user_admin",
+		CreatedAtMillis: 1000,
+		UpdatedAtMillis: 1000,
+	}
+
+	if err := store.CreateBackupJob(context.Background(), job); err != nil {
+		t.Fatalf("create backup job: %v", err)
+	}
+	got, err := store.GetBackupJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("get backup job: %v", err)
+	}
+	if got.Checksums.Files == nil {
+		t.Fatalf("expected empty checksum files slice, got nil")
+	}
+	if len(got.Checksums.Files) != 0 {
+		t.Fatalf("expected no checksum files, got %+v", got.Checksums.Files)
+	}
+}
+
 func TestBackupStoreGetBackupJobReturnsBadJSONError(t *testing.T) {
 	sqlDB := newBackupStoreTestDB(t)
 	store := NewBackupStore(sqlDB)

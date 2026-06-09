@@ -113,13 +113,16 @@ func (q *Queries) CreateRestoreJob(ctx context.Context, arg CreateRestoreJobPara
 	return err
 }
 
-const deleteBackupJob = `-- name: DeleteBackupJob :exec
+const deleteBackupJob = `-- name: DeleteBackupJob :execrows
 DELETE FROM backup_jobs WHERE id = ?
 `
 
-func (q *Queries) DeleteBackupJob(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, deleteBackupJob, id)
-	return err
+func (q *Queries) DeleteBackupJob(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBackupJob, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getBackupJob = `-- name: GetBackupJob :one
@@ -296,7 +299,7 @@ func (q *Queries) ListRestoreJobs(ctx context.Context, arg ListRestoreJobsParams
 	return items, nil
 }
 
-const updateBackupJobStatus = `-- name: UpdateBackupJobStatus :exec
+const updateBackupJobStatus = `-- name: UpdateBackupJobStatus :execrows
 UPDATE backup_jobs
 SET status = ?, backup_file_name = ?, backup_file_path = ?, backup_size_bytes = ?,
     manifest_json = ?, checksum_json = ?, failure_reason = ?, started_at = ?,
@@ -318,8 +321,8 @@ type UpdateBackupJobStatusParams struct {
 	ID              string        `db:"id" json:"id"`
 }
 
-func (q *Queries) UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) error {
-	_, err := q.db.ExecContext(ctx, updateBackupJobStatus,
+func (q *Queries) UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateBackupJobStatus,
 		arg.Status,
 		arg.BackupFileName,
 		arg.BackupFilePath,
@@ -332,7 +335,10 @@ func (q *Queries) UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJob
 		arg.UpdatedAt,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateRestoreJobStatus = `-- name: UpdateRestoreJobStatus :exec

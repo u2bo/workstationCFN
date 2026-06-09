@@ -42,7 +42,7 @@ type Querier interface {
 	CreateRole(ctx context.Context, arg CreateRoleParams) error
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) error
-	DeleteBackupJob(ctx context.Context, id string) error
+	DeleteBackupJob(ctx context.Context, id string) (int64, error)
 	DeleteComputePool(ctx context.Context, id string) error
 	DeleteComputeQueue(ctx context.Context, id string) error
 	DeleteNode(ctx context.Context, id string) error
@@ -131,7 +131,7 @@ type Querier interface {
 	SoftDeleteComputeTask(ctx context.Context, arg SoftDeleteComputeTaskParams) error
 	SumActiveComputeReservationsByNode(ctx context.Context, nodeID string) (SumActiveComputeReservationsByNodeRow, error)
 	SumActiveComputeReservationsByUserScope(ctx context.Context, arg SumActiveComputeReservationsByUserScopeParams) (SumActiveComputeReservationsByUserScopeRow, error)
-	UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) error
+	UpdateBackupJobStatus(ctx context.Context, arg UpdateBackupJobStatusParams) (int64, error)
 	UpdateComputePool(ctx context.Context, arg UpdateComputePoolParams) error
 	UpdateComputeQueue(ctx context.Context, arg UpdateComputeQueueParams) error
 	UpdateComputeQuotaPolicy(ctx context.Context, arg UpdateComputeQuotaPolicyParams) error

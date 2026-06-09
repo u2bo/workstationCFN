@@ -65,7 +65,7 @@ func (s BackupStore) MarkBackupJob(ctx context.Context, job BackupJob) error {
 	if err != nil {
 		return err
 	}
-	return s.q.UpdateBackupJobStatus(ctx, db.UpdateBackupJobStatusParams{
+	rows, err := s.q.UpdateBackupJobStatus(ctx, db.UpdateBackupJobStatusParams{
 		Status:          string(job.Status),
 		BackupFileName:  job.BackupFileName,
 		BackupFilePath:  job.BackupFilePath,
@@ -78,6 +78,13 @@ func (s BackupStore) MarkBackupJob(ctx context.Context, job BackupJob) error {
 		UpdatedAt:       job.UpdatedAtMillis,
 		ID:              job.ID,
 	})
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (s BackupStore) ListBackupJobs(ctx context.Context, page, pageSize int) (BackupJobList, error) {
@@ -118,7 +125,14 @@ func (s BackupStore) GetBackupJob(ctx context.Context, id string) (BackupJob, er
 }
 
 func (s BackupStore) DeleteBackupJob(ctx context.Context, id string) error {
-	return s.q.DeleteBackupJob(ctx, id)
+	rows, err := s.q.DeleteBackupJob(ctx, id)
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (s BackupStore) GetOrDefaultPolicy(ctx context.Context, env RuntimeEnvironment, nowMillis int64) (BackupPolicy, error) {
@@ -264,11 +278,14 @@ func marshalBackupChecksums(checksums BackupChecksums) (string, error) {
 
 func unmarshalBackupChecksums(id string, raw string) (BackupChecksums, error) {
 	if strings.TrimSpace(raw) == "{}" {
-		return BackupChecksums{}, nil
+		return BackupChecksums{Files: []ChecksumFile{}}, nil
 	}
 	var checksums BackupChecksums
 	if err := json.Unmarshal([]byte(raw), &checksums); err != nil {
 		return BackupChecksums{}, jsonDecodeError("checksum_json", id, err)
+	}
+	if checksums.Files == nil {
+		checksums.Files = []ChecksumFile{}
 	}
 	return checksums, nil
 }
