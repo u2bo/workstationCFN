@@ -121,6 +121,93 @@ func TestBackupServiceCreateManualBackupSnapshotFailureMarksFailed(t *testing.T)
 	}
 }
 
+func TestBackupServiceCreateManualBackupMarkSucceededFailureCleansPackageAndMarksFailed(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := configureBackupServicePolicy(t, ctx, store)
+	if _, err := sqlDB.ExecContext(ctx, `
+CREATE TRIGGER reject_backup_succeeded
+BEFORE UPDATE ON backup_jobs
+WHEN NEW.status = 'succeeded'
+BEGIN
+  SELECT RAISE(ABORT, 'mark succeeded boom');
+END;`); err != nil {
+		t.Fatalf("create reject succeeded trigger: %v", err)
+	}
+	service := BackupService{
+		Store:          store,
+		SQLDB:          sqlDB,
+		PackageBuilder: BackupPackageBuilder{WorkDir: t.TempDir()},
+		NowMillis:      fixedBackupClock(2300, 2400, 2500, 2600),
+		NewID:          fixedBackupID("backup_mark_succeeded_fail"),
+		SnapshotSQLite: SnapshotSQLite,
+	}
+
+	_, err := service.CreateManualBackup(ctx, "user_admin")
+	if err == nil {
+		t.Fatal("expected final mark succeeded failure")
+	}
+	if !strings.Contains(err.Error(), "failed to mark succeeded") {
+		t.Errorf("expected mark succeeded context, got %v", err)
+	}
+	matches, globErr := filepath.Glob(filepath.Join(backupDir, "*.wsbak"))
+	if globErr != nil {
+		t.Fatalf("glob backup dir: %v", globErr)
+	}
+	if len(matches) != 0 {
+		t.Errorf("expected package cleanup after final mark failure, got %+v", matches)
+	}
+	stored, getErr := store.GetBackupJob(ctx, "backup_mark_succeeded_fail")
+	if getErr != nil {
+		t.Fatalf("get backup job after mark failure: %v", getErr)
+	}
+	if stored.Status != JobFailed {
+		t.Errorf("expected failed job after mark succeeded failure, got %+v", stored)
+	}
+	if strings.TrimSpace(stored.FailureReason) == "" {
+		t.Errorf("expected failed job to keep explicit failure reason")
+	}
+}
+
+func TestBackupServiceCreateManualBackupMarkSucceededFailureReportsFailedMarkFailure(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := configureBackupServicePolicy(t, ctx, store)
+	if _, err := sqlDB.ExecContext(ctx, `
+CREATE TRIGGER reject_backup_status_update
+BEFORE UPDATE ON backup_jobs
+BEGIN
+  SELECT RAISE(ABORT, 'mark anything boom');
+END;`); err != nil {
+		t.Fatalf("create reject update trigger: %v", err)
+	}
+	service := BackupService{
+		Store:          store,
+		SQLDB:          sqlDB,
+		PackageBuilder: BackupPackageBuilder{WorkDir: t.TempDir()},
+		NowMillis:      fixedBackupClock(2700, 2800, 2900, 3000),
+		NewID:          fixedBackupID("backup_mark_failed_also_fails"),
+		SnapshotSQLite: SnapshotSQLite,
+	}
+
+	_, err := service.CreateManualBackup(ctx, "user_admin")
+	if err == nil {
+		t.Fatal("expected mark succeeded and failed mark failure")
+	}
+	if !strings.Contains(err.Error(), "failed to mark succeeded") || !strings.Contains(err.Error(), "failed to mark failed") {
+		t.Errorf("expected both mark failure contexts, got %v", err)
+	}
+	matches, globErr := filepath.Glob(filepath.Join(backupDir, "*.wsbak"))
+	if globErr != nil {
+		t.Fatalf("glob backup dir: %v", globErr)
+	}
+	if len(matches) != 0 {
+		t.Errorf("expected package cleanup even when failed mark also fails, got %+v", matches)
+	}
+}
+
 func TestBackupServiceDeleteRemovesFileAndMetadata(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newBackupStoreTestDB(t)
@@ -148,7 +235,8 @@ func TestBackupServiceDeleteMissingFileReturnsExplicitErrorAndKeepsMetadata(t *t
 	ctx := context.Background()
 	sqlDB := newBackupStoreTestDB(t)
 	store := NewBackupStore(sqlDB)
-	missingPath := filepath.Join(t.TempDir(), "missing.wsbak")
+	backupDir := configureBackupServicePolicy(t, ctx, store)
+	missingPath := filepath.Join(backupDir, "missing.wsbak")
 	job := BackupJob{
 		ID:              "backup_missing_file",
 		JobType:         BackupJobManual,
@@ -170,11 +258,86 @@ func TestBackupServiceDeleteMissingFileReturnsExplicitErrorAndKeepsMetadata(t *t
 	if err == nil {
 		t.Fatal("expected delete missing file error")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "remove backup file") {
-		t.Fatalf("expected explicit remove error, got %v", err)
+	if !strings.Contains(strings.ToLower(err.Error()), "backup file") {
+		t.Fatalf("expected explicit backup file error, got %v", err)
 	}
 	if _, err := store.GetBackupJob(ctx, job.ID); err != nil {
 		t.Fatalf("metadata should remain when file delete fails: %v", err)
+	}
+}
+
+func TestBackupServiceDownloadRejectsPathOutsidePolicyBackupDir(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	configureBackupServicePolicy(t, ctx, store)
+	outsidePath := writeBackupServiceTestFile(t, t.TempDir(), "outside.wsbak", []byte("outside backup"))
+	job := createSucceededBackupMetadata(t, ctx, store, "backup_download_outside", outsidePath)
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(3100)}
+
+	_, err := service.Download(ctx, job.ID)
+	if err == nil {
+		t.Fatal("expected download outside backup dir to fail")
+	}
+	if _, statErr := os.Stat(outsidePath); statErr != nil {
+		t.Fatalf("outside file should remain readable: %v", statErr)
+	}
+}
+
+func TestBackupServiceDeleteRejectsPathOutsidePolicyBackupDirAndKeepsFileAndMetadata(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	configureBackupServicePolicy(t, ctx, store)
+	outsidePath := writeBackupServiceTestFile(t, t.TempDir(), "outside.wsbak", []byte("outside backup"))
+	job := createSucceededBackupMetadata(t, ctx, store, "backup_delete_outside", outsidePath)
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(3200)}
+
+	err := service.Delete(ctx, job.ID)
+	if err == nil {
+		t.Fatal("expected delete outside backup dir to fail")
+	}
+	if _, statErr := os.Stat(outsidePath); statErr != nil {
+		t.Fatalf("outside file should not be deleted: %v", statErr)
+	}
+	if _, getErr := store.GetBackupJob(ctx, job.ID); getErr != nil {
+		t.Fatalf("metadata should remain after rejected delete: %v", getErr)
+	}
+}
+
+func TestBackupServiceDownloadRejectsNonBackupExtensionInsidePolicyBackupDir(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := configureBackupServicePolicy(t, ctx, store)
+	insidePath := writeBackupServiceTestFile(t, backupDir, "not-a-backup.txt", []byte("not a backup"))
+	job := createSucceededBackupMetadata(t, ctx, store, "backup_download_bad_ext", insidePath)
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(3300)}
+
+	_, err := service.Download(ctx, job.ID)
+	if err == nil {
+		t.Fatal("expected download of non-.wsbak file to fail")
+	}
+}
+
+func TestBackupServiceDeleteRejectsNonBackupExtensionInsidePolicyBackupDir(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newBackupStoreTestDB(t)
+	store := NewBackupStore(sqlDB)
+	backupDir := configureBackupServicePolicy(t, ctx, store)
+	insidePath := writeBackupServiceTestFile(t, backupDir, "not-a-backup.txt", []byte("not a backup"))
+	job := createSucceededBackupMetadata(t, ctx, store, "backup_delete_bad_ext", insidePath)
+	service := BackupService{Store: store, NowMillis: fixedBackupClock(3400)}
+
+	err := service.Delete(ctx, job.ID)
+	if err == nil {
+		t.Fatal("expected delete of non-.wsbak file to fail")
+	}
+	if _, statErr := os.Stat(insidePath); statErr != nil {
+		t.Fatalf("non-.wsbak file should not be deleted: %v", statErr)
+	}
+	if _, getErr := store.GetBackupJob(ctx, job.ID); getErr != nil {
+		t.Fatalf("metadata should remain after rejected delete: %v", getErr)
 	}
 }
 
@@ -226,6 +389,38 @@ func TestBackupServiceOverviewReturnsRecentBackupAndPolicyState(t *testing.T) {
 	if overview.Jobs.Total != 2 || len(overview.Jobs.Items) != 1 || overview.Jobs.Items[0].ID != "backup_new" {
 		t.Fatalf("expected recent one-item job list, got %+v", overview.Jobs)
 	}
+}
+
+func createSucceededBackupMetadata(t *testing.T, ctx context.Context, store BackupStore, id string, filePath string) BackupJob {
+	t.Helper()
+	job := BackupJob{
+		ID:              id,
+		JobType:         BackupJobManual,
+		Status:          JobSucceeded,
+		BackupFileName:  filepath.Base(filePath),
+		BackupFilePath:  filePath,
+		BackupSizeBytes: 123,
+		BackupScope:     []string{"database"},
+		CreatedBy:       "user_admin",
+		CreatedAtMillis: 3000,
+		UpdatedAtMillis: 3000,
+	}
+	if err := store.CreateBackupJob(ctx, job); err != nil {
+		t.Fatalf("create backup metadata: %v", err)
+	}
+	return job
+}
+
+func writeBackupServiceTestFile(t *testing.T, root string, name string, data []byte) string {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatalf("create test file dir: %v", err)
+	}
+	path := filepath.Join(root, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write test file: %v", err)
+	}
+	return path
 }
 
 func configureBackupServicePolicy(t *testing.T, ctx context.Context, store BackupStore) string {

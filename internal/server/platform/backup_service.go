@@ -91,7 +91,7 @@ func (s BackupService) CreateManualBackup(ctx context.Context, actorID string) (
 	job.FinishedAtMillis = &finishedAt
 	job.UpdatedAtMillis = finishedAt
 	if err := s.Store.MarkBackupJob(ctx, job); err != nil {
-		return BackupJob{}, err
+		return s.handleMarkSucceededFailure(ctx, job, result.PackagePath, fmt.Errorf("failed to mark succeeded: %w", err))
 	}
 	return job, nil
 }
@@ -133,25 +133,7 @@ func (s BackupService) Download(ctx context.Context, id string) (BackupDownload,
 	if job.Status != JobSucceeded {
 		return BackupDownload{}, fmt.Errorf("backup %s is not ready for download: status %s", job.ID, job.Status)
 	}
-	if strings.TrimSpace(job.BackupFilePath) == "" {
-		return BackupDownload{}, fmt.Errorf("backup %s has no package file path", job.ID)
-	}
-	info, err := os.Stat(job.BackupFilePath)
-	if err != nil {
-		return BackupDownload{}, fmt.Errorf("read backup file: %w", err)
-	}
-	if info.IsDir() {
-		return BackupDownload{}, fmt.Errorf("backup file path is a directory: %s", job.BackupFilePath)
-	}
-	fileName := strings.TrimSpace(job.BackupFileName)
-	if fileName == "" {
-		fileName = filepath.Base(job.BackupFilePath)
-	}
-	return BackupDownload{
-		FilePath:  job.BackupFilePath,
-		FileName:  fileName,
-		SizeBytes: info.Size(),
-	}, nil
+	return s.resolveBackupFile(ctx, job)
 }
 
 func (s BackupService) Delete(ctx context.Context, id string) error {
@@ -159,13 +141,22 @@ func (s BackupService) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(job.BackupFilePath) == "" {
-		return fmt.Errorf("backup %s has no package file path", job.ID)
+	download, err := s.resolveBackupFile(ctx, job)
+	if err != nil {
+		return err
 	}
-	if err := os.Remove(job.BackupFilePath); err != nil {
+	if err := os.Remove(download.FilePath); err != nil {
 		return fmt.Errorf("remove backup file: %w", err)
 	}
 	return s.Store.DeleteBackupJob(ctx, job.ID)
+}
+
+func (s BackupService) handleMarkSucceededFailure(ctx context.Context, job BackupJob, packagePath string, cause error) (BackupJob, error) {
+	err := cause
+	if removeErr := os.Remove(packagePath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		err = fmt.Errorf("%w; failed to cleanup backup package: %v", err, removeErr)
+	}
+	return s.markBackupJobFailed(ctx, job, err)
 }
 
 func (s BackupService) markBackupJobFailed(ctx context.Context, job BackupJob, cause error) (BackupJob, error) {
@@ -180,9 +171,61 @@ func (s BackupService) markBackupJobFailed(ctx context.Context, job BackupJob, c
 	job.FinishedAtMillis = &finishedAt
 	job.UpdatedAtMillis = finishedAt
 	if err := s.Store.MarkBackupJob(ctx, job); err != nil {
-		return job, fmt.Errorf("%w; additionally failed to mark backup job failed: %v", cause, err)
+		return job, fmt.Errorf("%w; failed to mark failed: %v", cause, err)
 	}
 	return job, cause
+}
+
+func (s BackupService) resolveBackupFile(ctx context.Context, job BackupJob) (BackupDownload, error) {
+	filePath := strings.TrimSpace(job.BackupFilePath)
+	if filePath == "" {
+		return BackupDownload{}, fmt.Errorf("backup %s has no package file path", job.ID)
+	}
+	if !strings.EqualFold(filepath.Ext(filePath), backupPackageExtension) {
+		return BackupDownload{}, fmt.Errorf("backup %s package must use %s extension", job.ID, backupPackageExtension)
+	}
+
+	policy, err := s.Store.GetOrDefaultPolicy(ctx, s.Env, s.now(ctx))
+	if err != nil {
+		return BackupDownload{}, err
+	}
+	backupDir := strings.TrimSpace(policy.BackupDir)
+	if backupDir == "" {
+		return BackupDownload{}, errors.New("backup policy backup_dir is required")
+	}
+
+	absDir, err := filepath.Abs(backupDir)
+	if err != nil {
+		return BackupDownload{}, fmt.Errorf("resolve backup dir: %w", err)
+	}
+	absFile, err := filepath.Abs(filePath)
+	if err != nil {
+		return BackupDownload{}, fmt.Errorf("resolve backup file path: %w", err)
+	}
+	rel, err := filepath.Rel(filepath.Clean(absDir), filepath.Clean(absFile))
+	if err != nil {
+		return BackupDownload{}, fmt.Errorf("check backup file boundary: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return BackupDownload{}, fmt.Errorf("backup %s package path is outside backup dir", job.ID)
+	}
+
+	info, err := os.Stat(absFile)
+	if err != nil {
+		return BackupDownload{}, fmt.Errorf("read backup file: %w", err)
+	}
+	if info.IsDir() {
+		return BackupDownload{}, fmt.Errorf("backup file path is a directory: %s", filePath)
+	}
+	fileName := strings.TrimSpace(job.BackupFileName)
+	if fileName == "" || filepath.Base(fileName) != fileName {
+		fileName = filepath.Base(absFile)
+	}
+	return BackupDownload{
+		FilePath:  absFile,
+		FileName:  fileName,
+		SizeBytes: info.Size(),
+	}, nil
 }
 
 func (s BackupService) createSnapshotDir() (string, error) {
