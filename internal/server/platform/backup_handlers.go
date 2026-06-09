@@ -3,6 +3,7 @@ package platform
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -169,8 +170,18 @@ func (h BackupHandlers) HandleRestoreUpload(w http.ResponseWriter, r *http.Reque
 		writeInstallMethodNotAllowed(w)
 		return
 	}
-	if maxBytes := h.RestoreService.Limits.MaxUploadBytes; maxBytes > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1024*1024)
+	maxUploadBytes := EffectiveRestoreUploadLimit(h.RestoreService.Limits)
+	if maxBodyBytes := EffectiveRestoreUploadHTTPBodyLimit(h.RestoreService.Limits); maxBodyBytes > 0 {
+		if r.ContentLength > maxBodyBytes {
+			err := RestoreValidationError{Message: fmt.Sprintf("restore upload size exceeds limit %d", maxUploadBytes)}
+			if auditErr := h.recordAudit(r, restoreUploadAuditEvent(RestoreUpload{}, shared.AuditResultFailure, err.Error())); auditErr != nil {
+				writeBackupError(w, auditErr)
+				return
+			}
+			writeBackupError(w, err)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {

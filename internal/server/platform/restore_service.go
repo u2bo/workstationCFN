@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const defaultRestoreMaxUploadBytes int64 = 1024 * 1024 * 1024
+const (
+	defaultRestoreMaxUploadBytes        int64 = 1024 * 1024 * 1024
+	restoreUploadMultipartOverheadBytes int64 = 1024 * 1024
+)
 
 type RestoreService struct {
 	Store      BackupStore
@@ -170,10 +173,27 @@ func (s RestoreService) effectivePrechecker() RestorePrechecker {
 
 func (s RestoreService) effectiveLimits() BackupPackageLimits {
 	limits := s.Limits
-	if limits.MaxUploadBytes <= 0 {
-		limits.MaxUploadBytes = defaultRestoreMaxUploadBytes
-	}
+	limits.MaxUploadBytes = EffectiveRestoreUploadLimit(limits)
 	return limits
+}
+
+func EffectiveRestoreUploadLimit(limits BackupPackageLimits) int64 {
+	if limits.MaxUploadBytes > 0 {
+		return limits.MaxUploadBytes
+	}
+	return defaultRestoreMaxUploadBytes
+}
+
+func EffectiveRestoreUploadHTTPBodyLimit(limits BackupPackageLimits) int64 {
+	maxBytes := EffectiveRestoreUploadLimit(limits)
+	if maxBytes <= 0 {
+		return 0
+	}
+	const maxInt64 = int64(1<<63 - 1)
+	if maxBytes > maxInt64-restoreUploadMultipartOverheadBytes {
+		return maxInt64
+	}
+	return maxBytes + restoreUploadMultipartOverheadBytes
 }
 
 func (s RestoreService) restoreUploadDir() string {

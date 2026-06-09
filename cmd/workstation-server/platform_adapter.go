@@ -102,6 +102,7 @@ func (a *app) platformRuntimeEnvironment() serverplatform.RuntimeEnvironment {
 		dataDir = "data"
 	}
 	return serverplatform.RuntimeEnvironment{
+		AppVersion:           getenv("WORKSTATION_VERSION", "dev"),
 		PublicBaseURL:        getenv("WORKSTATION_PUBLIC_BASE_URL", "http://localhost:63382"),
 		DataDir:              dataDir,
 		DatabasePath:         a.dbPath,

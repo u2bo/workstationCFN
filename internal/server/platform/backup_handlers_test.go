@@ -189,6 +189,31 @@ func TestBackupHandlersRestoreUploadRejectsNonWSBAK(t *testing.T) {
 	}
 }
 
+func TestBackupHandlersRestoreUploadRejectsDefaultLimitBeforeMultipartParse(t *testing.T) {
+	handlers, _, _ := newBackupHandlersForTest(t, "restore_handler_upload_default_limit")
+	if handlers.RestoreService.Limits.MaxUploadBytes != 0 {
+		t.Fatalf("test requires default restore upload limit path, got %+v", handlers.RestoreService.Limits)
+	}
+	body, contentType := multipartRestoreUpload(t, "backup.wsbak", []byte("small backup package bytes"))
+	req := backupHandlerRequestWithBody(http.MethodPost, "/api/v1/platform/restore/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	req.ContentLength = defaultRestoreMaxUploadBytes + 1024*1024 + 1
+	rec := httptest.NewRecorder()
+
+	handlers.HandleRestoreUpload(rec, req)
+
+	if rec.Code == http.StatusCreated {
+		t.Fatalf("expected oversized default-limit upload to be rejected before service upload, body=%s", rec.Body.String())
+	}
+	entries, err := os.ReadDir(handlers.RestoreService.UploadDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read restore upload dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("oversized request should not create restore upload files, got %+v", entries)
+	}
+}
+
 func TestBackupHandlersRestoreValidateDryRunRecordAuditWithoutRawPackageContent(t *testing.T) {
 	handlers, _, recorder := newBackupHandlersForTest(t, "restore_handler_audit")
 	validArchive := buildRestorePackage(t, BackupManifest{

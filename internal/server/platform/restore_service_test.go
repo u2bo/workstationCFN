@@ -63,6 +63,34 @@ func TestRestorePrecheckerValidateRejectsNewerSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestRestorePrecheckerValidateRejectsMissingSchemaProvider(t *testing.T) {
+	ctx := context.Background()
+	archive := buildRestorePackage(t, BackupManifest{
+		FormatVersion:       BackupFormatVersion,
+		BackupID:            "backup_missing_schema_provider",
+		SchemaVersion:       20,
+		SourcePublicBaseURL: "https://workstation.test",
+		BackupScope:         []string{"database"},
+	})
+	prechecker := restorePrecheckerForTest(20)
+	prechecker.CurrentSchemaVersion = nil
+
+	report, err := prechecker.Validate(ctx, archive)
+
+	if err == nil {
+		t.Fatal("expected missing schema provider to fail validation")
+	}
+	if report.Valid {
+		t.Fatalf("expected invalid report for missing schema provider, got %+v", report)
+	}
+	if !restoreReportHasFailedCheck(report, "schema_version") {
+		t.Fatalf("expected schema_version failed check, got %+v", report.Checks)
+	}
+	if !strings.Contains(strings.ToLower(report.FailureReason), "schema") || !strings.Contains(strings.ToLower(report.FailureReason), "provider") {
+		t.Fatalf("expected visible schema provider failure reason, got %q", report.FailureReason)
+	}
+}
+
 func TestRestorePrecheckerValidateWarnsOnPublicBaseURLMismatch(t *testing.T) {
 	ctx := context.Background()
 	archive := buildRestorePackage(t, BackupManifest{
@@ -258,6 +286,67 @@ func TestRestoreServiceUploadRejectsPackageOverCustomLimit(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "exceeds limit") {
 		t.Fatalf("expected size limit error, got %v", err)
+	}
+}
+
+func TestRestoreServiceValidateDryRunMissingSchemaProviderMarksRestoreJobFailed(t *testing.T) {
+	testCases := []struct {
+		name    string
+		jobType RestoreJobType
+		run     func(context.Context, RestoreService, string) (RestoreJob, error)
+	}{
+		{
+			name:    "validate",
+			jobType: RestoreJobValidate,
+			run: func(ctx context.Context, service RestoreService, archive string) (RestoreJob, error) {
+				return service.Validate(ctx, archive, "user_admin")
+			},
+		},
+		{
+			name:    "dry_run",
+			jobType: RestoreJobDryRun,
+			run: func(ctx context.Context, service RestoreService, archive string) (RestoreJob, error) {
+				return service.DryRun(ctx, archive, "user_admin")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			sqlDB := newBackupStoreTestDB(t)
+			store := NewBackupStore(sqlDB)
+			archive := buildRestorePackage(t, BackupManifest{
+				FormatVersion:       BackupFormatVersion,
+				BackupID:            "backup_missing_schema_provider_" + tc.name,
+				SchemaVersion:       20,
+				SourcePublicBaseURL: "https://workstation.test",
+				BackupScope:         []string{"database"},
+			})
+			service := restoreServiceForTest(t, store, "restore_missing_schema_provider_"+tc.name, 20)
+			service.Prechecker.CurrentSchemaVersion = nil
+
+			job, err := tc.run(ctx, service, archive)
+
+			if err == nil {
+				t.Fatal("expected restore precheck to fail without schema provider")
+			}
+			if job.JobType != tc.jobType || job.Status != RestoreJobFailed {
+				t.Fatalf("expected failed %s restore job, got %+v", tc.jobType, job)
+			}
+			if strings.TrimSpace(job.FailureReason) == "" || !strings.Contains(strings.ToLower(job.FailureReason), "schema") {
+				t.Fatalf("expected visible schema provider failure reason, got %+v", job)
+			}
+			if !restoreReportHasFailedCheck(job.PrecheckReport, "schema_version") {
+				t.Fatalf("expected schema_version failed check in job report, got %+v", job.PrecheckReport.Checks)
+			}
+			stored, getErr := store.GetRestoreJob(ctx, job.ID)
+			if getErr != nil {
+				t.Fatalf("get failed restore job: %v", getErr)
+			}
+			if stored.Status != RestoreJobFailed || stored.FailureReason == "" || stored.PrecheckReport.FailureReason == "" {
+				t.Fatalf("expected stored failed restore job with failure reason, got %+v", stored)
+			}
+		})
 	}
 }
 

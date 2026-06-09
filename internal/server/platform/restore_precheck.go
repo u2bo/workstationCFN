@@ -87,9 +87,7 @@ func (p RestorePrechecker) checkSchemaCompatibility(ctx context.Context, report 
 		return failRestorePrecheck(report, "schema_version", "backup manifest is missing")
 	}
 	if p.CurrentSchemaVersion == nil {
-		report.Warnings = append(report.Warnings, "current schema version is unavailable; schema compatibility was not fully verified")
-		addBackupValidationCheck(report, "schema_version", BackupValidationCheckPassed, "current schema version unavailable")
-		return nil
+		return failRestorePrecheck(report, "schema_version", "current schema version provider is required for restore validation")
 	}
 	current, err := p.CurrentSchemaVersion(ctx)
 	if err != nil {

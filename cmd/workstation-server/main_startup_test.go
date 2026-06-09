@@ -65,6 +65,25 @@ func TestAppBackgroundWorkersIncludeBackupScheduler(t *testing.T) {
 	t.Fatalf("expected backup_scheduler worker, got %+v", workers)
 }
 
+func TestAppRuntimeEnvironmentIncludesAppVersion(t *testing.T) {
+	t.Setenv("WORKSTATION_VERSION", "9.8.7")
+	app, err := newApp(appConfig{
+		DBPath:    filepath.Join(t.TempDir(), "workstation.db"),
+		PublicDir: filepath.Join("..", "..", "frontend"),
+		DryRun:    true,
+	})
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+
+	env := app.platformRuntimeEnvironment()
+
+	if env.AppVersion != "9.8.7" {
+		t.Fatalf("expected runtime environment app version from WORKSTATION_VERSION, got %q", env.AppVersion)
+	}
+}
+
 func TestAppBackupSchedulerUsesSharedMaintenanceLock(t *testing.T) {
 	ctx := context.Background()
 	app, err := newApp(appConfig{
