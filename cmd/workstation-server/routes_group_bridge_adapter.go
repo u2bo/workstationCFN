@@ -56,6 +56,16 @@ func (b controlPlaneAccessBindings) toAppRoutes() serverapp.ControlPlaneAccessRo
 	}
 }
 
+func (b controlPlaneDirectoryBindings) toAppRoutes() serverapp.ControlPlaneDirectoryRoutes {
+	return serverapp.ControlPlaneDirectoryRoutes{
+		Settings:         b.Settings,
+		TestConnection:   b.TestConnection,
+		TestLogin:        b.TestLogin,
+		RoleMappings:     b.RoleMappings,
+		RoleMappingRoute: b.RoleMappingRoute,
+	}
+}
+
 func (b controlPlaneComputeBindings) toAppRoutes() serverapp.ControlPlaneComputeRoutes {
 	return serverapp.ControlPlaneComputeRoutes{
 		TaskTemplates:         b.ComputeTaskTemplates,

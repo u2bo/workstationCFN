@@ -14,11 +14,15 @@ func controlPlaneHandler(a *app) http.Handler {
 	nodeRoutes := controlPlaneNodeRouteBindings(a)
 	platformRoutes := controlPlanePlatformRouteBindings(a)
 	computeRoutes := controlPlaneComputeRouteBindings(a)
+	directoryRoutes := controlPlaneDirectoryRouteBindings(a)
 	return serverapp.BuildControlPlaneHandler(
 		serverapp.ControlPlaneBase{
-			PublicDir:    a.publicDir,
-			K3sStatus:    a.k3sStatus,
-			AuthRegister: auth.RegisterRoutes,
+			PublicDir: a.publicDir,
+			K3sStatus: a.k3sStatus,
+			AuthRegister: func(mux *http.ServeMux) {
+				auth.RegisterRoutes(mux)
+				a.directoryHandlers().RegisterPublicRoutes(mux)
+			},
 		},
 		serviceRoutes.toAppRoutes(),
 		observabilityRoutes.toAppRoutes(),
@@ -26,6 +30,7 @@ func controlPlaneHandler(a *app) http.Handler {
 		platformRoutes.toAppRoutes(),
 		computeRoutes.toAppRoutes(),
 		accessRoutes.toAppRoutes(),
+		directoryRoutes.toAppRoutes(),
 		nodeRoutes.agentRoutes(),
 	)
 }

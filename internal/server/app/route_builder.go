@@ -17,6 +17,7 @@ type ControlPlaneRouteSet struct {
 	Platform      ControlPlanePlatformRoutes
 	Compute       ControlPlaneComputeRoutes
 	Access        ControlPlaneAccessRoutes
+	Directory     ControlPlaneDirectoryRoutes
 	Agent         ControlPlaneAgentRoutes
 }
 
@@ -110,6 +111,14 @@ type ControlPlaneAccessRoutes struct {
 	PermissionCatalog http.Handler
 }
 
+type ControlPlaneDirectoryRoutes struct {
+	Settings         http.Handler
+	TestConnection   http.Handler
+	TestLogin        http.Handler
+	RoleMappings     http.Handler
+	RoleMappingRoute http.Handler
+}
+
 type ControlPlaneAgentRoutes struct {
 	Register         http.Handler
 	K3sJoinConfig    http.Handler
@@ -129,6 +138,7 @@ func BuildControlPlaneHandler(
 	platform ControlPlanePlatformRoutes,
 	compute ControlPlaneComputeRoutes,
 	access ControlPlaneAccessRoutes,
+	directory ControlPlaneDirectoryRoutes,
 	agent ControlPlaneAgentRoutes,
 ) http.Handler {
 	return BuildControlPlaneMux(ControlPlaneRouteSet{
@@ -141,6 +151,7 @@ func BuildControlPlaneHandler(
 		Platform:      platform,
 		Compute:       compute,
 		Access:        access,
+		Directory:     directory,
 		Agent:         agent,
 	})
 }
@@ -230,6 +241,11 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/v1/roles", routes.Access.Roles)
 	registerRoute(mux, "/api/v1/roles/", routes.Access.RoleRoute)
 	registerRoute(mux, "/api/v1/permission-catalog", routes.Access.PermissionCatalog)
+	registerRoute(mux, "/api/v1/directory/settings", routes.Directory.Settings)
+	registerRoute(mux, "/api/v1/directory/test-connection", routes.Directory.TestConnection)
+	registerRoute(mux, "/api/v1/directory/test-login", routes.Directory.TestLogin)
+	registerRoute(mux, "/api/v1/directory/role-mappings", routes.Directory.RoleMappings)
+	registerRoute(mux, "/api/v1/directory/role-mappings/", routes.Directory.RoleMappingRoute)
 
 	registerRoute(mux, "/api/agent/v1/register", routes.Agent.Register)
 	registerRoute(mux, "/api/agent/v1/k3s-join-config", routes.Agent.K3sJoinConfig)
