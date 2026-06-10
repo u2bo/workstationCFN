@@ -339,6 +339,41 @@ type DeployTask struct {
 	FinishedAt      sql.NullInt64  `db:"finished_at" json:"finished_at"`
 }
 
+type DirectoryRoleMapping struct {
+	ID             string `db:"id" json:"id"`
+	GroupMatchType string `db:"group_match_type" json:"group_match_type"`
+	GroupValue     string `db:"group_value" json:"group_value"`
+	RoleID         string `db:"role_id" json:"role_id"`
+	Priority       int64  `db:"priority" json:"priority"`
+	Enabled        int64  `db:"enabled" json:"enabled"`
+	CreatedAt      int64  `db:"created_at" json:"created_at"`
+	UpdatedAt      int64  `db:"updated_at" json:"updated_at"`
+}
+
+type DirectorySetting struct {
+	ID                   string `db:"id" json:"id"`
+	Enabled              int64  `db:"enabled" json:"enabled"`
+	LoginLabel           string `db:"login_label" json:"login_label"`
+	DefaultLoginMethod   string `db:"default_login_method" json:"default_login_method"`
+	ServerUrl            string `db:"server_url" json:"server_url"`
+	StartTlsEnabled      int64  `db:"start_tls_enabled" json:"start_tls_enabled"`
+	TlsSkipVerify        int64  `db:"tls_skip_verify" json:"tls_skip_verify"`
+	BindDn               string `db:"bind_dn" json:"bind_dn"`
+	BindPasswordSecret   string `db:"bind_password_secret" json:"bind_password_secret"`
+	UserBaseDn           string `db:"user_base_dn" json:"user_base_dn"`
+	UserFilter           string `db:"user_filter" json:"user_filter"`
+	UsernameAttribute    string `db:"username_attribute" json:"username_attribute"`
+	DisplayNameAttribute string `db:"display_name_attribute" json:"display_name_attribute"`
+	EmailAttribute       string `db:"email_attribute" json:"email_attribute"`
+	GroupBaseDn          string `db:"group_base_dn" json:"group_base_dn"`
+	GroupFilter          string `db:"group_filter" json:"group_filter"`
+	GroupNameAttribute   string `db:"group_name_attribute" json:"group_name_attribute"`
+	GroupMemberAttribute string `db:"group_member_attribute" json:"group_member_attribute"`
+	DefaultRoleID        string `db:"default_role_id" json:"default_role_id"`
+	CreatedAt            int64  `db:"created_at" json:"created_at"`
+	UpdatedAt            int64  `db:"updated_at" json:"updated_at"`
+}
+
 type DiscoveryScanJob struct {
 	ID                string         `db:"id" json:"id"`
 	Subnet            string         `db:"subnet" json:"subnet"`
@@ -690,18 +725,24 @@ type SystemEvent struct {
 }
 
 type User struct {
-	ID                string         `db:"id" json:"id"`
-	Username          string         `db:"username" json:"username"`
-	PasswordHash      string         `db:"password_hash" json:"password_hash"`
-	Role              string         `db:"role" json:"role"`
-	CreatedAt         int64          `db:"created_at" json:"created_at"`
-	UpdatedAt         int64          `db:"updated_at" json:"updated_at"`
-	LastLoginAt       sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
-	DisplayName       sql.NullString `db:"display_name" json:"display_name"`
-	RoleID            sql.NullString `db:"role_id" json:"role_id"`
-	Status            string         `db:"status" json:"status"`
-	TokenVersion      int64          `db:"token_version" json:"token_version"`
-	PasswordChangedAt sql.NullInt64  `db:"password_changed_at" json:"password_changed_at"`
-	Description       sql.NullString `db:"description" json:"description"`
-	IsSystem          int64          `db:"is_system" json:"is_system"`
+	ID                   string         `db:"id" json:"id"`
+	Username             string         `db:"username" json:"username"`
+	PasswordHash         string         `db:"password_hash" json:"password_hash"`
+	Role                 string         `db:"role" json:"role"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+	LastLoginAt          sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
+	DisplayName          sql.NullString `db:"display_name" json:"display_name"`
+	RoleID               sql.NullString `db:"role_id" json:"role_id"`
+	Status               string         `db:"status" json:"status"`
+	TokenVersion         int64          `db:"token_version" json:"token_version"`
+	PasswordChangedAt    sql.NullInt64  `db:"password_changed_at" json:"password_changed_at"`
+	Description          sql.NullString `db:"description" json:"description"`
+	IsSystem             int64          `db:"is_system" json:"is_system"`
+	Source               string         `db:"source" json:"source"`
+	ExternalID           string         `db:"external_id" json:"external_id"`
+	ExternalDn           string         `db:"external_dn" json:"external_dn"`
+	ExternalUsername     string         `db:"external_username" json:"external_username"`
+	Email                string         `db:"email" json:"email"`
+	LastDirectoryLoginAt int64          `db:"last_directory_login_at" json:"last_directory_login_at"`
 }

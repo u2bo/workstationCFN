@@ -38,6 +38,8 @@ type Querier interface {
 	CreateComputeTask(ctx context.Context, arg CreateComputeTaskParams) error
 	CreateComputeTaskReservation(ctx context.Context, arg CreateComputeTaskReservationParams) error
 	CreateComputeTaskRun(ctx context.Context, arg CreateComputeTaskRunParams) error
+	CreateDirectoryRoleMapping(ctx context.Context, arg CreateDirectoryRoleMappingParams) error
+	CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUserParams) error
 	CreateNode(ctx context.Context, arg CreateNodeParams) error
 	CreateRestoreJob(ctx context.Context, arg CreateRestoreJobParams) error
 	CreateRole(ctx context.Context, arg CreateRoleParams) error
@@ -46,6 +48,7 @@ type Querier interface {
 	DeleteBackupJob(ctx context.Context, id string) (int64, error)
 	DeleteComputePool(ctx context.Context, id string) error
 	DeleteComputeQueue(ctx context.Context, id string) error
+	DeleteDirectoryRoleMapping(ctx context.Context, id string) error
 	DeleteNode(ctx context.Context, id string) error
 	DeleteRolePermissions(ctx context.Context, roleID string) error
 	GetActiveComputeTaskReservation(ctx context.Context, taskID string) (ComputeTaskReservation, error)
@@ -60,6 +63,8 @@ type Querier interface {
 	GetComputeTaskTemplate(ctx context.Context, id string) (ComputeTaskTemplate, error)
 	GetDefaultComputeQueue(ctx context.Context) (ComputeQueue, error)
 	GetDeployTask(ctx context.Context, id string) (DeployTask, error)
+	GetDirectoryRoleMapping(ctx context.Context, id string) (DirectoryRoleMapping, error)
+	GetDirectorySettings(ctx context.Context) (DirectorySetting, error)
 	GetNode(ctx context.Context, id string) (GetNodeRow, error)
 	GetPlatformInstallation(ctx context.Context, id string) (PlatformInstallation, error)
 	GetPlatformServerConfig(ctx context.Context, key string) (PlatformServerConfig, error)
@@ -73,6 +78,7 @@ type Querier interface {
 	GetSessionByID(ctx context.Context, id string) (Session, error)
 	GetSessionByTokenHash(ctx context.Context, arg GetSessionByTokenHashParams) (Session, error)
 	GetUser(ctx context.Context, id string) (GetUserRow, error)
+	GetUserByExternalIdentity(ctx context.Context, externalID string) (GetUserByExternalIdentityRow, error)
 	GetUserBySessionTokenHash(ctx context.Context, arg GetUserBySessionTokenHashParams) (GetUserBySessionTokenHashRow, error)
 	GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error)
 	InsertComputeTaskEvent(ctx context.Context, arg InsertComputeTaskEventParams) error
@@ -101,6 +107,8 @@ type Querier interface {
 	ListComputeTasks(ctx context.Context, arg ListComputeTasksParams) ([]ComputeTask, error)
 	ListComputeTasksByQueueAndStatus(ctx context.Context, arg ListComputeTasksByQueueAndStatusParams) ([]ComputeTask, error)
 	ListDeployTasks(ctx context.Context, limit int64) ([]DeployTask, error)
+	ListDirectoryRoleMappings(ctx context.Context) ([]DirectoryRoleMapping, error)
+	ListEnabledDirectoryRoleMappings(ctx context.Context) ([]DirectoryRoleMapping, error)
 	ListNodes(ctx context.Context) ([]ListNodesRow, error)
 	ListPlatformPreflightReports(ctx context.Context, arg ListPlatformPreflightReportsParams) ([]PlatformPreflightReport, error)
 	ListPlatformServerConfig(ctx context.Context) ([]PlatformServerConfig, error)
@@ -140,11 +148,14 @@ type Querier interface {
 	UpdateComputeTaskParametersForRetry(ctx context.Context, arg UpdateComputeTaskParametersForRetryParams) error
 	UpdateComputeTaskPriority(ctx context.Context, arg UpdateComputeTaskPriorityParams) error
 	UpdateComputeTaskState(ctx context.Context, arg UpdateComputeTaskStateParams) error
+	UpdateDirectoryRoleMapping(ctx context.Context, arg UpdateDirectoryRoleMappingParams) error
+	UpdateDirectoryUserFromLogin(ctx context.Context, arg UpdateDirectoryUserFromLoginParams) error
 	UpdateNodeLabels(ctx context.Context, arg UpdateNodeLabelsParams) error
 	UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) (int64, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicyParams) error
 	UpsertComputePoolNode(ctx context.Context, arg UpsertComputePoolNodeParams) error
+	UpsertDirectorySettings(ctx context.Context, arg UpsertDirectorySettingsParams) error
 	UpsertPlatformInstallation(ctx context.Context, arg UpsertPlatformInstallationParams) error
 	UpsertPlatformServerConfig(ctx context.Context, arg UpsertPlatformServerConfigParams) error
 	UpsertPlatformSetting(ctx context.Context, arg UpsertPlatformSettingParams) error

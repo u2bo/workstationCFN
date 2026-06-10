@@ -22,6 +22,78 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const createDirectoryUser = `-- name: CreateDirectoryUser :exec
+INSERT INTO users (
+  id,
+  username,
+  password_hash,
+  role,
+  display_name,
+  description,
+  role_id,
+  is_system,
+  status,
+  token_version,
+  password_changed_at,
+  created_at,
+  updated_at,
+  last_login_at,
+  source,
+  external_id,
+  external_dn,
+  external_username,
+  email,
+  last_directory_login_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ldap', ?, ?, ?, ?, ?)
+`
+
+type CreateDirectoryUserParams struct {
+	ID                   string         `db:"id" json:"id"`
+	Username             string         `db:"username" json:"username"`
+	PasswordHash         string         `db:"password_hash" json:"password_hash"`
+	Role                 string         `db:"role" json:"role"`
+	DisplayName          sql.NullString `db:"display_name" json:"display_name"`
+	Description          sql.NullString `db:"description" json:"description"`
+	RoleID               sql.NullString `db:"role_id" json:"role_id"`
+	IsSystem             int64          `db:"is_system" json:"is_system"`
+	Status               string         `db:"status" json:"status"`
+	TokenVersion         int64          `db:"token_version" json:"token_version"`
+	PasswordChangedAt    sql.NullInt64  `db:"password_changed_at" json:"password_changed_at"`
+	CreatedAt            int64          `db:"created_at" json:"created_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+	LastLoginAt          sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
+	ExternalID           string         `db:"external_id" json:"external_id"`
+	ExternalDn           string         `db:"external_dn" json:"external_dn"`
+	ExternalUsername     string         `db:"external_username" json:"external_username"`
+	Email                string         `db:"email" json:"email"`
+	LastDirectoryLoginAt int64          `db:"last_directory_login_at" json:"last_directory_login_at"`
+}
+
+func (q *Queries) CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUserParams) error {
+	_, err := q.db.ExecContext(ctx, createDirectoryUser,
+		arg.ID,
+		arg.Username,
+		arg.PasswordHash,
+		arg.Role,
+		arg.DisplayName,
+		arg.Description,
+		arg.RoleID,
+		arg.IsSystem,
+		arg.Status,
+		arg.TokenVersion,
+		arg.PasswordChangedAt,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.LastLoginAt,
+		arg.ExternalID,
+		arg.ExternalDn,
+		arg.ExternalUsername,
+		arg.Email,
+		arg.LastDirectoryLoginAt,
+	)
+	return err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (
   id,
@@ -166,6 +238,94 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, arg GetSessionByTok
 	return i, err
 }
 
+const getUserByExternalIdentity = `-- name: GetUserByExternalIdentity :one
+SELECT
+  users.id,
+  users.username,
+  users.password_hash,
+  users.role,
+  users.display_name,
+  users.description,
+  users.role_id,
+  users.is_system,
+  users.status,
+  users.token_version,
+  users.password_changed_at,
+  users.created_at,
+  users.updated_at,
+  users.last_login_at,
+  users.source,
+  users.external_id,
+  users.external_dn,
+  users.external_username,
+  users.email,
+  users.last_directory_login_at,
+  roles.code AS role_code,
+  roles.permission_version AS role_permission_version,
+  roles.status AS role_status
+FROM users
+LEFT JOIN roles ON roles.id = users.role_id
+WHERE users.source = 'ldap'
+  AND users.external_id = ?
+`
+
+type GetUserByExternalIdentityRow struct {
+	ID                    string         `db:"id" json:"id"`
+	Username              string         `db:"username" json:"username"`
+	PasswordHash          string         `db:"password_hash" json:"password_hash"`
+	Role                  string         `db:"role" json:"role"`
+	DisplayName           sql.NullString `db:"display_name" json:"display_name"`
+	Description           sql.NullString `db:"description" json:"description"`
+	RoleID                sql.NullString `db:"role_id" json:"role_id"`
+	IsSystem              int64          `db:"is_system" json:"is_system"`
+	Status                string         `db:"status" json:"status"`
+	TokenVersion          int64          `db:"token_version" json:"token_version"`
+	PasswordChangedAt     sql.NullInt64  `db:"password_changed_at" json:"password_changed_at"`
+	CreatedAt             int64          `db:"created_at" json:"created_at"`
+	UpdatedAt             int64          `db:"updated_at" json:"updated_at"`
+	LastLoginAt           sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
+	Source                string         `db:"source" json:"source"`
+	ExternalID            string         `db:"external_id" json:"external_id"`
+	ExternalDn            string         `db:"external_dn" json:"external_dn"`
+	ExternalUsername      string         `db:"external_username" json:"external_username"`
+	Email                 string         `db:"email" json:"email"`
+	LastDirectoryLoginAt  int64          `db:"last_directory_login_at" json:"last_directory_login_at"`
+	RoleCode              sql.NullString `db:"role_code" json:"role_code"`
+	RolePermissionVersion sql.NullInt64  `db:"role_permission_version" json:"role_permission_version"`
+	RoleStatus            sql.NullString `db:"role_status" json:"role_status"`
+}
+
+func (q *Queries) GetUserByExternalIdentity(ctx context.Context, externalID string) (GetUserByExternalIdentityRow, error) {
+	row := q.db.QueryRowContext(ctx, getUserByExternalIdentity, externalID)
+	var i GetUserByExternalIdentityRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.PasswordHash,
+		&i.Role,
+		&i.DisplayName,
+		&i.Description,
+		&i.RoleID,
+		&i.IsSystem,
+		&i.Status,
+		&i.TokenVersion,
+		&i.PasswordChangedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastLoginAt,
+		&i.Source,
+		&i.ExternalID,
+		&i.ExternalDn,
+		&i.ExternalUsername,
+		&i.Email,
+		&i.LastDirectoryLoginAt,
+		&i.RoleCode,
+		&i.RolePermissionVersion,
+		&i.RoleStatus,
+	)
+	return i, err
+}
+
 const getUserBySessionTokenHash = `-- name: GetUserBySessionTokenHash :one
 SELECT users.id, users.username, users.role, users.created_at, users.updated_at, users.last_login_at
 FROM sessions
@@ -219,6 +379,12 @@ SELECT
   users.created_at,
   users.updated_at,
   users.last_login_at,
+  users.source,
+  users.external_id,
+  users.external_dn,
+  users.external_username,
+  users.email,
+  users.last_directory_login_at,
   roles.code AS role_code,
   roles.permission_version AS role_permission_version,
   roles.status AS role_status
@@ -242,6 +408,12 @@ type GetUserByUsernameRow struct {
 	CreatedAt             int64          `db:"created_at" json:"created_at"`
 	UpdatedAt             int64          `db:"updated_at" json:"updated_at"`
 	LastLoginAt           sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
+	Source                string         `db:"source" json:"source"`
+	ExternalID            string         `db:"external_id" json:"external_id"`
+	ExternalDn            string         `db:"external_dn" json:"external_dn"`
+	ExternalUsername      string         `db:"external_username" json:"external_username"`
+	Email                 string         `db:"email" json:"email"`
+	LastDirectoryLoginAt  int64          `db:"last_directory_login_at" json:"last_directory_login_at"`
 	RoleCode              sql.NullString `db:"role_code" json:"role_code"`
 	RolePermissionVersion sql.NullInt64  `db:"role_permission_version" json:"role_permission_version"`
 	RoleStatus            sql.NullString `db:"role_status" json:"role_status"`
@@ -265,6 +437,12 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastLoginAt,
+		&i.Source,
+		&i.ExternalID,
+		&i.ExternalDn,
+		&i.ExternalUsername,
+		&i.Email,
+		&i.LastDirectoryLoginAt,
 		&i.RoleCode,
 		&i.RolePermissionVersion,
 		&i.RoleStatus,
@@ -333,6 +511,53 @@ func (q *Queries) RotateSessionToken(ctx context.Context, arg RotateSessionToken
 		arg.UserAgent,
 		arg.IpAddress,
 		arg.ID,
+	)
+	return err
+}
+
+const updateDirectoryUserFromLogin = `-- name: UpdateDirectoryUserFromLogin :exec
+UPDATE users
+SET username = ?,
+    display_name = ?,
+    role = ?,
+    role_id = ?,
+    external_dn = ?,
+    external_username = ?,
+    email = ?,
+    last_login_at = ?,
+    last_directory_login_at = ?,
+    updated_at = ?
+WHERE source = 'ldap'
+  AND external_id = ?
+`
+
+type UpdateDirectoryUserFromLoginParams struct {
+	Username             string         `db:"username" json:"username"`
+	DisplayName          sql.NullString `db:"display_name" json:"display_name"`
+	Role                 string         `db:"role" json:"role"`
+	RoleID               sql.NullString `db:"role_id" json:"role_id"`
+	ExternalDn           string         `db:"external_dn" json:"external_dn"`
+	ExternalUsername     string         `db:"external_username" json:"external_username"`
+	Email                string         `db:"email" json:"email"`
+	LastLoginAt          sql.NullInt64  `db:"last_login_at" json:"last_login_at"`
+	LastDirectoryLoginAt int64          `db:"last_directory_login_at" json:"last_directory_login_at"`
+	UpdatedAt            int64          `db:"updated_at" json:"updated_at"`
+	ExternalID           string         `db:"external_id" json:"external_id"`
+}
+
+func (q *Queries) UpdateDirectoryUserFromLogin(ctx context.Context, arg UpdateDirectoryUserFromLoginParams) error {
+	_, err := q.db.ExecContext(ctx, updateDirectoryUserFromLogin,
+		arg.Username,
+		arg.DisplayName,
+		arg.Role,
+		arg.RoleID,
+		arg.ExternalDn,
+		arg.ExternalUsername,
+		arg.Email,
+		arg.LastLoginAt,
+		arg.LastDirectoryLoginAt,
+		arg.UpdatedAt,
+		arg.ExternalID,
 	)
 	return err
 }
