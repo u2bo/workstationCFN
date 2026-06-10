@@ -31,6 +31,9 @@ import type {
   ComputeTaskTemplate,
   ComputeTaskValidation,
   DashboardOverview,
+  DirectoryLoginTestResult,
+  DirectoryRoleMapping,
+  DirectorySettings,
   DiscoveryScanJob,
   DiscoveryScanJobsResponse,
   DiscoveryInviteResponse,
@@ -44,6 +47,7 @@ import type {
   InstallStateResponse,
   JoinRecord,
   JoinTokenResponse,
+  LoginOptions,
   ManagedRole,
   ManagedUser,
   NodeDiscoveryCandidate,
@@ -245,6 +249,9 @@ export const apiClient = {
     request<AuthResponse>("/api/v1/auth/bootstrap", { method: "POST", auth: false, body: JSON.stringify(payload) }),
   login: (payload: { username: string; password: string }) =>
     request<AuthResponse>("/api/v1/auth/login", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  loginOptions: () => request<LoginOptions>("/api/v1/auth/login-options", { auth: false }),
+  ldapLogin: (payload: { username: string; password: string }) =>
+    request<AuthResponse>("/api/v1/auth/ldap-login", { method: "POST", auth: false, body: JSON.stringify(payload) }),
   refresh: () => refreshAccessToken(),
   logout: () => request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST", body: "{}" }),
   logoutAll: () => request<{ ok: boolean }>("/api/v1/auth/logout-all", { method: "POST", body: "{}" }),
@@ -271,6 +278,19 @@ export const apiClient = {
   cloneRole: (id: string, payload: { code: string; name: string }) =>
     request<ManagedRole>(`/api/v1/roles/${id}/clone`, { method: "POST", body: JSON.stringify(payload) }),
   deleteRole: (id: string) => request<{ ok: boolean }>(`/api/v1/roles/${id}`, { method: "DELETE" }),
+  directorySettings: () => request<DirectorySettings>("/api/v1/directory/settings"),
+  updateDirectorySettings: (payload: Partial<DirectorySettings> & { bind_password?: string }) =>
+    request<DirectorySettings>("/api/v1/directory/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  testDirectoryConnection: () =>
+    request<{ ok: boolean; message: string }>("/api/v1/directory/test-connection", { method: "POST", body: "{}" }),
+  testDirectoryLogin: (payload: { username: string; password: string }) =>
+    request<DirectoryLoginTestResult>("/api/v1/directory/test-login", { method: "POST", body: JSON.stringify(payload) }),
+  directoryRoleMappings: () => request<DirectoryRoleMapping[]>("/api/v1/directory/role-mappings"),
+  createDirectoryRoleMapping: (payload: Omit<DirectoryRoleMapping, "id"> & { id?: string }) =>
+    request<DirectoryRoleMapping>("/api/v1/directory/role-mappings", { method: "POST", body: JSON.stringify(payload) }),
+  updateDirectoryRoleMapping: (id: string, payload: Partial<DirectoryRoleMapping>) =>
+    request<{ ok: boolean }>(`/api/v1/directory/role-mappings/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteDirectoryRoleMapping: (id: string) => request<{ ok: boolean }>(`/api/v1/directory/role-mappings/${id}`, { method: "DELETE" }),
   dashboard: () => request<DashboardOverview>("/api/v1/dashboard/overview"),
   resourceTopology: () => request<ResourceTopologyResponse>("/api/v1/resource-topology"),
   nodes: () => request<WorkstationNode[]>("/api/v1/nodes"),

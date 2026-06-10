@@ -48,6 +48,11 @@ export interface ApiUser {
   permissions: string[];
   status?: string;
   session_id?: string;
+  source?: "local" | "ldap" | string;
+  external_dn?: string;
+  external_username?: string;
+  email?: string;
+  last_directory_login_at?: string | number;
 }
 
 export interface BootstrapState {
@@ -71,6 +76,67 @@ export interface ManagedUser {
   status: string;
   permissions: string[];
   is_system: boolean;
+  source?: "local" | "ldap" | string;
+  external_dn?: string;
+  external_username?: string;
+  email?: string;
+  last_directory_login_at?: string | number;
+}
+
+export interface LoginOptions {
+  local_enabled: boolean;
+  ldap_enabled: boolean;
+  ldap_label: string;
+  default_login_method: "local" | "ldap";
+}
+
+export interface DirectorySettings {
+  enabled: boolean;
+  login_label: string;
+  default_login_method: "local" | "ldap";
+  server_url: string;
+  start_tls_enabled: boolean;
+  tls_skip_verify: boolean;
+  bind_dn: string;
+  bind_password_set: boolean;
+  user_base_dn: string;
+  user_filter: string;
+  username_attribute: string;
+  display_name_attribute: string;
+  email_attribute: string;
+  group_base_dn: string;
+  group_filter: string;
+  group_name_attribute: string;
+  group_member_attribute: string;
+  default_role_id: string;
+}
+
+export interface DirectoryRoleMapping {
+  id: string;
+  group_match_type: "dn" | "name";
+  group_value: string;
+  role_id: string;
+  priority: number;
+  enabled: boolean;
+}
+
+export interface DirectoryGroupEntry {
+  DN?: string;
+  Name?: string;
+  dn?: string;
+  name?: string;
+}
+
+export interface DirectoryLoginTestResult {
+  ok: boolean;
+  username: string;
+  display_name?: string;
+  email?: string;
+  user_dn?: string;
+  groups?: DirectoryGroupEntry[];
+  role_id?: string;
+  role_code?: string;
+  matched_mapping?: string;
 }
 
 export interface ManagedRole {
