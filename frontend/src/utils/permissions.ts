@@ -52,6 +52,9 @@ export const permissionCodes = {
   auditView: "audit:view",
   auditExport: "audit:export",
   opsView: "ops:view",
+  directoryView: "directory:view",
+  directoryManage: "directory:manage",
+  directoryTest: "directory:test",
   usersView: "users:view",
   usersCreate: "users:create",
   usersUpdate: "users:update",
@@ -90,6 +93,9 @@ export const permissionLabels: Record<string, string> = {
   [permissionCodes.auditView]: "查看操作审计",
   [permissionCodes.auditExport]: "导出操作审计",
   [permissionCodes.opsView]: "查看运维管理",
+  [permissionCodes.directoryView]: "查看企业账号",
+  [permissionCodes.directoryManage]: "管理企业账号配置",
+  [permissionCodes.directoryTest]: "测试企业目录连接",
   [permissionCodes.usersView]: "查看用户",
   [permissionCodes.usersCreate]: "创建用户",
   [permissionCodes.usersUpdate]: "编辑用户",
@@ -143,6 +149,7 @@ export const permissionGroupLabels: Record<string, string> = {
   alerts: "告警中心",
   logs: "日志中心",
   audit: "操作审计",
+  directory: "企业账号",
   users: "用户管理",
   roles: "角色管理",
   other: "其他"
@@ -163,6 +170,7 @@ export const permissionGroupOrder = [
   "alerts",
   "logs",
   "audit",
+  "directory",
   "users",
   "roles",
   "other"
@@ -182,6 +190,7 @@ export function permissionGroupKey(permission: string) {
   if (permission.startsWith("backup:")) return "platform";
   if (permission.startsWith("tasks:scheduler") || permission === permissionCodes.tasksReservationsView) return "tasks-scheduler-policy";
   if (permission.startsWith("audit:")) return "audit";
+  if (permission.startsWith("directory:")) return "directory";
   return permission.split(":")[0] || "other";
 }
 

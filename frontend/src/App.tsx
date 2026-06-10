@@ -40,6 +40,7 @@ import { ComputeQueueDetailPage } from "./pages/ComputeQueueDetailPage";
 import { ComputeQueuesPage } from "./pages/ComputeQueuesPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeployPage } from "./pages/DeployPage";
+import { DirectorySettingsPage } from "./pages/DirectorySettingsPage";
 import { InstallWizardPage } from "./pages/InstallWizardPage";
 import { LogsPage } from "./pages/LogsPage";
 import { NodeDetailPage } from "./pages/NodeDetailPage";
@@ -85,6 +86,7 @@ const menuIcons: Record<string, ReactNode> = {
   alerts: <AlertOutlined />,
   logs: <FileSearchOutlined />,
   audit: <AuditOutlined />,
+  "directory": <ClusterOutlined />,
   users: <UserOutlined />,
   roles: <KeyOutlined />,
   "ops-management": <ControlOutlined />,
@@ -213,6 +215,9 @@ function RoutedPage({ hash, navigate, user }: { hash: string; navigate: (next: s
   }
   if (hash === "#/audit-events") {
     return hasPermission(user, permissionCodes.auditView) ? <AuditEventsPage /> : <AccessDenied navigate={navigate} user={user} />;
+  }
+  if (hash === "#/system/directory") {
+    return hasPermission(user, permissionCodes.directoryView) ? <DirectorySettingsPage /> : <AccessDenied navigate={navigate} user={user} />;
   }
   if (hash === "#/users") {
     return hasPermission(user, permissionCodes.usersView) ? <UsersPage navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;
