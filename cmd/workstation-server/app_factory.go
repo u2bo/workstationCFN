@@ -25,6 +25,7 @@ type appConfig struct {
 	RefreshTokenTTL    time.Duration
 	AuthCookieSecure   bool
 	AuthCookieSameSite http.SameSite
+	DirectorySecret    string
 }
 
 func newApp(config appConfig) (*app, error) {
@@ -37,6 +38,7 @@ func newApp(config appConfig) (*app, error) {
 		KubectlRunner:        runKubectlCombinedOutputWithTimeout,
 		Auth: serverapp.AuthRuntimeConfig{
 			JWTSecret:       config.JWTSecret,
+			DirectorySecret: config.DirectorySecret,
 			JWTIssuer:       config.JWTIssuer,
 			AccessTokenTTL:  config.AccessTokenTTL,
 			RefreshTokenTTL: config.RefreshTokenTTL,

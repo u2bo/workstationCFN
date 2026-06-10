@@ -8,22 +8,24 @@ import (
 )
 
 type Config struct {
-	Addr        string
-	Port        string
-	DBPath      string
-	PublicDir   string
-	DryRun      bool
-	DeployAsync bool
+	Addr            string
+	Port            string
+	DBPath          string
+	PublicDir       string
+	DryRun          bool
+	DeployAsync     bool
+	DirectorySecret string
 }
 
 func ConfigFromEnv() Config {
 	return Config{
-		Addr:        servershared.Getenv("WORKSTATION_ADDR", ""),
-		Port:        servershared.Getenv("PORT", "63382"),
-		DBPath:      servershared.Getenv("WORKSTATION_DB", filepath.Join("data", "workstation-cfn-go.db")),
-		PublicDir:   servershared.Getenv("WORKSTATION_PUBLIC_DIR", filepath.Join("frontend", "build")),
-		DryRun:      envBool("WORKSTATION_DRY_RUN"),
-		DeployAsync: !envBool("WORKSTATION_SYNC_DEPLOY"),
+		Addr:            servershared.Getenv("WORKSTATION_ADDR", ""),
+		Port:            servershared.Getenv("PORT", "63382"),
+		DBPath:          servershared.Getenv("WORKSTATION_DB", filepath.Join("data", "workstation-cfn-go.db")),
+		PublicDir:       servershared.Getenv("WORKSTATION_PUBLIC_DIR", filepath.Join("frontend", "build")),
+		DryRun:          envBool("WORKSTATION_DRY_RUN"),
+		DeployAsync:     !envBool("WORKSTATION_SYNC_DEPLOY"),
+		DirectorySecret: servershared.Getenv("WORKSTATION_DIRECTORY_SECRET", ""),
 	}
 }
 

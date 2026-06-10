@@ -7,6 +7,7 @@ import (
 
 type AuthRuntimeConfig struct {
 	JWTSecret       string
+	DirectorySecret string
 	JWTIssuer       string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
@@ -16,6 +17,7 @@ type AuthRuntimeConfig struct {
 
 type AuthRuntime struct {
 	JWTSecret       string
+	DirectorySecret string
 	JWTIssuer       string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
@@ -27,6 +29,10 @@ func ResolveAuthRuntime(config AuthRuntimeConfig) AuthRuntime {
 	jwtSecret := config.JWTSecret
 	if jwtSecret == "" {
 		jwtSecret = "workstation-cfn-dev-secret"
+	}
+	directorySecret := config.DirectorySecret
+	if directorySecret == "" {
+		directorySecret = "workstation-cfn-directory-dev-secret"
 	}
 	jwtIssuer := config.JWTIssuer
 	if jwtIssuer == "" {
@@ -46,6 +52,7 @@ func ResolveAuthRuntime(config AuthRuntimeConfig) AuthRuntime {
 	}
 	return AuthRuntime{
 		JWTSecret:       jwtSecret,
+		DirectorySecret: directorySecret,
 		JWTIssuer:       jwtIssuer,
 		AccessTokenTTL:  accessTokenTTL,
 		RefreshTokenTTL: refreshTokenTTL,

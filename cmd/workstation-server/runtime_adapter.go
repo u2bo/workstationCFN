@@ -14,10 +14,11 @@ type runtimeAdapter struct {
 
 func newRuntimeAdapter(config serverapp.Config) (serverapp.Runtime, error) {
 	runtimeApp, err := newApp(appConfig{
-		DBPath:      config.DBPath,
-		PublicDir:   config.PublicDir,
-		DryRun:      config.DryRun,
-		DeployAsync: config.DeployAsync,
+		DBPath:          config.DBPath,
+		PublicDir:       config.PublicDir,
+		DryRun:          config.DryRun,
+		DeployAsync:     config.DeployAsync,
+		DirectorySecret: config.DirectorySecret,
 	})
 	if err != nil {
 		return nil, err

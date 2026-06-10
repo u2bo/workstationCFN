@@ -20,6 +20,9 @@ func TestConfigFromEnvUsesCurrentServerDefaults(t *testing.T) {
 	if !config.DeployAsync {
 		t.Fatalf("expected deploy async by default")
 	}
+	if config.DirectorySecret != "" {
+		t.Fatalf("expected directory secret env default empty, got %q", config.DirectorySecret)
+	}
 }
 
 func TestConfigFromEnvRespectsSyncDeployFlag(t *testing.T) {
@@ -28,5 +31,14 @@ func TestConfigFromEnvRespectsSyncDeployFlag(t *testing.T) {
 	config := ConfigFromEnv()
 	if config.DeployAsync {
 		t.Fatalf("expected sync deploy env to disable async deploy")
+	}
+}
+
+func TestConfigFromEnvReadsDirectorySecret(t *testing.T) {
+	t.Setenv("WORKSTATION_DIRECTORY_SECRET", "directory-secret")
+
+	config := ConfigFromEnv()
+	if config.DirectorySecret != "directory-secret" {
+		t.Fatalf("directory secret=%q", config.DirectorySecret)
 	}
 }

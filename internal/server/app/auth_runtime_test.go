@@ -12,6 +12,12 @@ func TestResolveAuthRuntimeDefaults(t *testing.T) {
 	if auth.JWTSecret != "workstation-cfn-dev-secret" {
 		t.Fatalf("jwt secret=%q", auth.JWTSecret)
 	}
+	if auth.DirectorySecret != "workstation-cfn-directory-dev-secret" {
+		t.Fatalf("directory secret=%q", auth.DirectorySecret)
+	}
+	if auth.DirectorySecret == auth.JWTSecret {
+		t.Fatal("directory secret must be isolated from jwt secret")
+	}
 	if auth.JWTIssuer != "workstation-cfn" {
 		t.Fatalf("jwt issuer=%q", auth.JWTIssuer)
 	}
@@ -32,6 +38,7 @@ func TestResolveAuthRuntimeDefaults(t *testing.T) {
 func TestResolveAuthRuntimePreservesExplicitValues(t *testing.T) {
 	auth := ResolveAuthRuntime(AuthRuntimeConfig{
 		JWTSecret:       "secret-1",
+		DirectorySecret: "directory-secret-1",
 		JWTIssuer:       "issuer-1",
 		AccessTokenTTL:  30 * time.Minute,
 		RefreshTokenTTL: 12 * time.Hour,
@@ -41,6 +48,9 @@ func TestResolveAuthRuntimePreservesExplicitValues(t *testing.T) {
 
 	if auth.JWTSecret != "secret-1" || auth.JWTIssuer != "issuer-1" {
 		t.Fatalf("unexpected auth identity: %+v", auth)
+	}
+	if auth.DirectorySecret != "directory-secret-1" {
+		t.Fatalf("unexpected directory secret: %+v", auth)
 	}
 	if auth.AccessTokenTTL != 30*time.Minute || auth.RefreshTokenTTL != 12*time.Hour {
 		t.Fatalf("unexpected auth ttls: %+v", auth)
