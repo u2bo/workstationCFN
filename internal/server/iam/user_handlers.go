@@ -284,6 +284,10 @@ func (h UserHandlers) handleUserResetPassword(w http.ResponseWriter, r *http.Req
 		httpapi.WriteError(w, err)
 		return
 	}
+	if user.Source == "ldap" {
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusConflict, Code: "DIRECTORY_USER_PASSWORD_MANAGED_EXTERNALLY", Message: "directory user password is managed externally"})
+		return
+	}
 
 	now := h.now(r.Context())
 	if err := ResetManagedUserPassword(r.Context(), h.DB, ResetManagedUserPasswordRequest{

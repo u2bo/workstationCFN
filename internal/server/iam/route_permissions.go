@@ -106,6 +106,22 @@ func RolesPermission(path, method string) string {
 	}
 }
 
+func DirectoryPermission(path, method string) string {
+	switch {
+	case path == "/api/v1/directory/test-connection" && method == http.MethodPost:
+		return PermissionDirectoryTest
+	case path == "/api/v1/directory/test-login" && method == http.MethodPost:
+		return PermissionDirectoryTest
+	case method == http.MethodPost,
+		method == http.MethodPut,
+		method == http.MethodPatch,
+		method == http.MethodDelete:
+		return PermissionDirectoryManage
+	default:
+		return PermissionDirectoryView
+	}
+}
+
 func PlatformServerPermission(path, method string) string {
 	switch {
 	case path == "/api/v1/platform/server-config" && method == http.MethodPatch:

@@ -141,6 +141,23 @@ func (h Handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, err)
 		return
 	}
+	if row.Source != "" && row.Source != "local" {
+		if auditErr := h.recordAudit(r, auditActorFromRequestUsername(r, req.Username), shared.AuditEvent{
+			Module:        auditModuleAuth,
+			Action:        "login",
+			ObjectType:    "user",
+			ObjectID:      row.ID,
+			ObjectName:    row.Username,
+			Result:        shared.AuditResultFailure,
+			FailureReason: "directory user cannot use local login",
+			Metadata:      map[string]any{"username": req.Username, "source": row.Source},
+		}); auditErr != nil {
+			httpapi.WriteError(w, auditErr)
+			return
+		}
+		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Message: "invalid username or password"})
+		return
+	}
 	if row.PasswordHash != h.passwordHashValue(req.Password) {
 		if auditErr := h.recordAudit(r, auditActorFromRequestUsername(r, req.Username), shared.AuditEvent{
 			Module:        auditModuleAuth,

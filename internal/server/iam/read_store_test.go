@@ -31,6 +31,9 @@ func TestIAMReadStoreReturnsManagedUsersRolesAndSessions(t *testing.T) {
 	if login.ID != "usr_1" || login.RoleCode != "admin" || login.RoleStatus != "active" || login.RolePermissionVersion == nil || *login.RolePermissionVersion != 3 {
 		t.Fatalf("unexpected login user: %+v", login)
 	}
+	if login.Source != "local" {
+		t.Fatalf("login source=%q, want local", login.Source)
+	}
 
 	managedUser, err := ManagedUserByID(context.Background(), sqlDB, "usr_1")
 	if err != nil {
@@ -93,7 +96,13 @@ func createIAMTestSchema(t *testing.T, sqlDB *sql.DB) {
 			password_changed_at INTEGER,
 			created_at INTEGER NOT NULL DEFAULT 0,
 			updated_at INTEGER NOT NULL DEFAULT 0,
-			last_login_at INTEGER
+			last_login_at INTEGER,
+			source TEXT NOT NULL DEFAULT 'local',
+			external_id TEXT NOT NULL DEFAULT '',
+			external_dn TEXT NOT NULL DEFAULT '',
+			external_username TEXT NOT NULL DEFAULT '',
+			email TEXT NOT NULL DEFAULT '',
+			last_directory_login_at INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,

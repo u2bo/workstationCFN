@@ -139,6 +139,31 @@ func TestRolesPermission(t *testing.T) {
 	}
 }
 
+func TestDirectoryPermission(t *testing.T) {
+	cases := []struct {
+		name   string
+		path   string
+		method string
+		want   string
+	}{
+		{name: "settings view", path: "/api/v1/directory/settings", method: http.MethodGet, want: PermissionDirectoryView},
+		{name: "settings update", path: "/api/v1/directory/settings", method: http.MethodPut, want: PermissionDirectoryManage},
+		{name: "mappings list", path: "/api/v1/directory/role-mappings", method: http.MethodGet, want: PermissionDirectoryView},
+		{name: "mappings create", path: "/api/v1/directory/role-mappings", method: http.MethodPost, want: PermissionDirectoryManage},
+		{name: "mappings patch", path: "/api/v1/directory/role-mappings/map-1", method: http.MethodPatch, want: PermissionDirectoryManage},
+		{name: "mappings delete", path: "/api/v1/directory/role-mappings/map-1", method: http.MethodDelete, want: PermissionDirectoryManage},
+		{name: "connection test", path: "/api/v1/directory/test-connection", method: http.MethodPost, want: PermissionDirectoryTest},
+		{name: "login test", path: "/api/v1/directory/test-login", method: http.MethodPost, want: PermissionDirectoryTest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DirectoryPermission(tc.path, tc.method); got != tc.want {
+				t.Fatalf("permission = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlatformServerPermission(t *testing.T) {
 	cases := []struct {
 		name   string

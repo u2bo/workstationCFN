@@ -6,20 +6,26 @@ import (
 )
 
 type UserRecord struct {
-	ID                string
-	Username          string
-	PasswordHash      string
-	Role              string
-	DisplayName       string
-	Description       string
-	RoleID            string
-	IsSystem          bool
-	Status            string
-	TokenVersion      int64
-	PasswordChangedAt *int64
-	CreatedAt         int64
-	UpdatedAt         int64
-	LastLoginAt       *int64
+	ID                   string
+	Username             string
+	PasswordHash         string
+	Role                 string
+	DisplayName          string
+	Description          string
+	RoleID               string
+	IsSystem             bool
+	Status               string
+	TokenVersion         int64
+	PasswordChangedAt    *int64
+	CreatedAt            int64
+	UpdatedAt            int64
+	LastLoginAt          *int64
+	Source               string
+	ExternalID           string
+	ExternalDN           string
+	ExternalUsername     string
+	Email                string
+	LastDirectoryLoginAt int64
 }
 
 type UserSummaryRecord struct {
@@ -101,7 +107,8 @@ WHERE id = ?
 func GetUser(ctx context.Context, sqlDB *sql.DB, userID string) (UserRecord, error) {
 	row := sqlDB.QueryRowContext(ctx, `
 SELECT id, username, password_hash, role, display_name, description, role_id, is_system,
-       status, token_version, password_changed_at, created_at, updated_at, last_login_at
+       status, token_version, password_changed_at, created_at, updated_at, last_login_at,
+       source, external_id, external_dn, external_username, email, last_directory_login_at
 FROM users
 WHERE id = ?
 `, userID)
@@ -129,6 +136,12 @@ SELECT
   users.created_at,
   users.updated_at,
   users.last_login_at,
+  users.source,
+  users.external_id,
+  users.external_dn,
+  users.external_username,
+  users.email,
+  users.last_directory_login_at,
   roles.code AS role_code,
   roles.permission_version AS role_permission_version,
   roles.status AS role_status
@@ -150,6 +163,12 @@ WHERE users.username = ?
 		&item.CreatedAt,
 		&item.UpdatedAt,
 		&lastLoginAt,
+		&item.Source,
+		&item.ExternalID,
+		&item.ExternalDN,
+		&item.ExternalUsername,
+		&item.Email,
+		&item.LastDirectoryLoginAt,
 		&roleCode,
 		&rolePermissionVersion,
 		&roleStatus,
@@ -172,7 +191,8 @@ WHERE users.username = ?
 func ListUsers(ctx context.Context, sqlDB *sql.DB) ([]UserRecord, error) {
 	rows, err := sqlDB.QueryContext(ctx, `
 SELECT id, username, password_hash, role, display_name, description, role_id, is_system,
-       status, token_version, password_changed_at, created_at, updated_at, last_login_at
+       status, token_version, password_changed_at, created_at, updated_at, last_login_at,
+       source, external_id, external_dn, external_username, email, last_directory_login_at
 FROM users
 ORDER BY created_at DESC
 `)
@@ -194,7 +214,8 @@ ORDER BY created_at DESC
 func ListUsersByRoleID(ctx context.Context, sqlDB *sql.DB, roleID string) ([]UserRecord, error) {
 	rows, err := sqlDB.QueryContext(ctx, `
 SELECT id, username, password_hash, role, display_name, description, role_id, is_system,
-       status, token_version, password_changed_at, created_at, updated_at, last_login_at
+       status, token_version, password_changed_at, created_at, updated_at, last_login_at,
+       source, external_id, external_dn, external_username, email, last_directory_login_at
 FROM users
 WHERE role_id = ?
 ORDER BY created_at DESC
@@ -350,6 +371,12 @@ func scanUserRecord(scanner interface{ Scan(dest ...any) error }) (UserRecord, e
 		&item.CreatedAt,
 		&item.UpdatedAt,
 		&lastLoginAt,
+		&item.Source,
+		&item.ExternalID,
+		&item.ExternalDN,
+		&item.ExternalUsername,
+		&item.Email,
+		&item.LastDirectoryLoginAt,
 	); err != nil {
 		return UserRecord{}, err
 	}
@@ -359,6 +386,9 @@ func scanUserRecord(scanner interface{ Scan(dest ...any) error }) (UserRecord, e
 	item.IsSystem = isSystem == 1
 	item.PasswordChangedAt = nullableInt64Ptr(passwordChangedAt)
 	item.LastLoginAt = nullableInt64Ptr(lastLoginAt)
+	if item.Source == "" {
+		item.Source = "local"
+	}
 	return item, nil
 }
 

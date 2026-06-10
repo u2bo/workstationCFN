@@ -127,6 +127,85 @@ func TestHandlersRegisterRoutesBootstrapFlow(t *testing.T) {
 	}
 }
 
+func TestHandlersLocalLoginRejectsDirectoryUser(t *testing.T) {
+	sqlDB := newIAMServiceTestDB(t)
+	seedIAMHandlersAdminRole(t, sqlDB)
+	seedIAMHandlersUser(t, sqlDB, CreateUserRequest{
+		ID:                "usr_ldap",
+		Username:          "ldap-user",
+		PasswordHash:      "hash:password",
+		Role:              "admin",
+		DisplayName:       "LDAP User",
+		RoleID:            "role_admin",
+		Status:            "active",
+		TokenVersion:      1,
+		PasswordChangedAt: 1000,
+		CreatedAt:         1000,
+		UpdatedAt:         1000,
+	})
+	markIAMHandlerUserAsDirectory(t, sqlDB, "usr_ldap")
+	handlers := Handlers{
+		DB:           sqlDB,
+		AuthService:  newIAMTestAuthService(sqlDB),
+		PasswordHash: func(value string) string { return "hash:" + value },
+		CookieConfig: RefreshCookieConfig{SameSite: http.SameSiteLaxMode, RefreshTokenTTL: 7 * 24 * time.Hour},
+	}
+	mux := http.NewServeMux()
+	handlers.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"ldap-user","password":"password"}`))
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d, want %d body=%s", recorder.Code, http.StatusUnauthorized, recorder.Body.String())
+	}
+	if cookies := recorder.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("expected no refresh cookie for rejected LDAP local login, got %d", len(cookies))
+	}
+}
+
+func TestUserHandlersRejectsDirectoryUserPasswordReset(t *testing.T) {
+	sqlDB := newIAMServiceTestDB(t)
+	seedIAMHandlersAdminRole(t, sqlDB)
+	seedIAMHandlersUser(t, sqlDB, CreateUserRequest{
+		ID:                "usr_ldap",
+		Username:          "ldap-user",
+		PasswordHash:      "hash:old",
+		Role:              "admin",
+		DisplayName:       "LDAP User",
+		RoleID:            "role_admin",
+		Status:            "active",
+		TokenVersion:      1,
+		PasswordChangedAt: 1000,
+		CreatedAt:         1000,
+		UpdatedAt:         1000,
+	})
+	markIAMHandlerUserAsDirectory(t, sqlDB, "usr_ldap")
+	users := UserHandlers{
+		DB:           sqlDB,
+		AuthService:  newIAMTestAuthService(sqlDB),
+		NowMillis:    func(context.Context) int64 { return 2000 },
+		PasswordHash: func(value string) string { return "hash:" + value },
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/users/usr_ldap/reset-password", bytes.NewBufferString(`{"password":"NewSecret123!"}`))
+	recorder := httptest.NewRecorder()
+	users.HandleUserRoute(recorder, req, AuthUser{ID: "admin", Username: "admin", RoleID: "role_admin", RoleCode: "admin"})
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status=%d, want %d body=%s", recorder.Code, http.StatusConflict, recorder.Body.String())
+	}
+	var passwordHash string
+	if err := sqlDB.QueryRow(`SELECT password_hash FROM users WHERE id = ?`, "usr_ldap").Scan(&passwordHash); err != nil {
+		t.Fatalf("query password hash: %v", err)
+	}
+	if passwordHash != "hash:old" {
+		t.Fatalf("password hash changed for LDAP user: %q", passwordHash)
+	}
+}
+
 func TestHandlersCreateInitialAdminCreatesSystemAdminWithoutSession(t *testing.T) {
 	sqlDB := newIAMServiceTestDB(t)
 	seedIAMHandlersAdminRole(t, sqlDB)
@@ -238,6 +317,24 @@ func seedIAMHandlersUser(t *testing.T, sqlDB *sql.DB, req CreateUserRequest) {
 	t.Helper()
 	if err := CreateUser(context.Background(), sqlDB, req); err != nil {
 		t.Fatalf("create user: %v", err)
+	}
+}
+
+func markIAMHandlerUserAsDirectory(t *testing.T, sqlDB *sql.DB, userID string) {
+	t.Helper()
+	if _, err := sqlDB.Exec(`
+UPDATE users
+SET source = 'ldap',
+    external_id = ?,
+    external_dn = ?,
+    external_username = ?
+WHERE id = ?`,
+		"external-"+userID,
+		"CN="+userID+",OU=Users,DC=example,DC=com",
+		userID,
+		userID,
+	); err != nil {
+		t.Fatalf("mark user as directory: %v", err)
 	}
 }
 
