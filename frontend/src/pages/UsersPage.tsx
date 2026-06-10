@@ -9,6 +9,7 @@ import {
   Select,
   Space,
   Tag,
+  Tooltip,
   Typography
 } from "antd";
 import {
@@ -23,6 +24,7 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import { useAuthStore } from "../store/auth";
 import type { ManagedRole, ManagedUser } from "../types";
+import { formatTime } from "../utils/format";
 import { hasPermission, permissionCodes } from "../utils/permissions";
 
 interface CreateUserValues {
@@ -45,6 +47,34 @@ interface ResetPasswordValues {
 
 function isSystemUser(user: ManagedUser) {
   return Boolean(user.is_system);
+}
+
+function isDirectoryUser(user: ManagedUser) {
+  return user.source === "ldap";
+}
+
+const directoryUserPasswordDisabledReason = "企业账号密码由外部目录管理";
+
+function userSourceTag(user: ManagedUser) {
+  if (isDirectoryUser(user)) {
+    return (
+      <Tooltip title={directoryUserPasswordDisabledReason}>
+        <Tag color="blue">企业账号</Tag>
+      </Tooltip>
+    );
+  }
+  return <Tag>本地账号</Tag>;
+}
+
+function EllipsisText({ value }: { value?: string }) {
+  const text = value || "-";
+  return (
+    <Tooltip title={text}>
+      <Typography.Text ellipsis style={{ maxWidth: 260 }}>
+        {text}
+      </Typography.Text>
+    </Tooltip>
+  );
 }
 
 export function UsersPage({ navigate }: { navigate: (next: string) => void }) {
@@ -236,6 +266,7 @@ export function UsersPage({ navigate }: { navigate: (next: string) => void }) {
             {
               title: "角色",
               dataIndex: "role_name",
+              width: 180,
               render: (_: string, row: ManagedUser) => (
                 <Space direction="vertical" size={2}>
                   <Typography.Text>{row.role_name || row.role_code}</Typography.Text>
@@ -244,8 +275,36 @@ export function UsersPage({ navigate }: { navigate: (next: string) => void }) {
               )
             },
             {
+              title: "来源",
+              dataIndex: "source",
+              width: 110,
+              render: (_: string, row: ManagedUser) => userSourceTag(row)
+            },
+            {
+              title: "企业账号",
+              key: "directory_identity",
+              width: 240,
+              ellipsis: true,
+              render: (_: unknown, row: ManagedUser) =>
+                isDirectoryUser(row) ? (
+                  <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                    <EllipsisText value={row.external_username || row.username} />
+                    <Typography.Text type="secondary" ellipsis={{ tooltip: row.email || "-" }}>
+                      {row.email || "-"}
+                    </Typography.Text>
+                    <Typography.Text type="secondary" ellipsis={{ tooltip: row.external_dn || "-" }}>
+                      {row.external_dn || "-"}
+                    </Typography.Text>
+                    <Typography.Text type="secondary">最近登录：{formatTime(row.last_directory_login_at)}</Typography.Text>
+                  </Space>
+                ) : (
+                  <Typography.Text type="secondary">-</Typography.Text>
+                )
+            },
+            {
               title: "描述",
               dataIndex: "description",
+              width: 180,
               render: (description: string) => (
                 <Typography.Text type={description ? undefined : "secondary"}>{description || "暂无描述"}</Typography.Text>
               )
@@ -275,7 +334,7 @@ export function UsersPage({ navigate }: { navigate: (next: string) => void }) {
                   <OperationLinks
                     items={[
                       canUpdate ? { key: "edit", label: "编辑", primary: true, onClick: () => setEditingUser(row) } : null,
-                      canResetPassword ? { key: "password", label: "重置密码", onClick: () => setPasswordUser(row) } : null,
+                      canResetPassword && !isDirectoryUser(row) ? { key: "password", label: "重置密码", onClick: () => setPasswordUser(row) } : null,
                       canDisable
                         ? {
                             key: "status",

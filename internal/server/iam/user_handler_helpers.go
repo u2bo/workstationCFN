@@ -26,16 +26,21 @@ func (h UserHandlers) managedUserPayloadByID(ctx context.Context, userID string)
 	}
 
 	return ManagedUserPayload{
-		ID:          user.ID,
-		Username:    user.Username,
-		DisplayName: firstNonEmpty(user.DisplayName, user.Username),
-		Description: user.Description,
-		RoleID:      roleID,
-		RoleCode:    roleCode,
-		RoleName:    roleName,
-		Status:      user.Status,
-		Permissions: record.Permissions,
-		IsSystem:    user.IsSystem,
+		ID:                   user.ID,
+		Username:             user.Username,
+		DisplayName:          firstNonEmpty(user.DisplayName, user.Username),
+		Description:          user.Description,
+		RoleID:               roleID,
+		RoleCode:             roleCode,
+		RoleName:             roleName,
+		Status:               user.Status,
+		Permissions:          record.Permissions,
+		IsSystem:             user.IsSystem,
+		Source:               firstNonEmpty(user.Source, "local"),
+		ExternalDN:           user.ExternalDN,
+		ExternalUsername:     user.ExternalUsername,
+		Email:                user.Email,
+		LastDirectoryLoginAt: user.LastDirectoryLoginAt,
 	}, nil
 }
 

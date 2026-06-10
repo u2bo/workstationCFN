@@ -12,16 +12,21 @@ import (
 )
 
 type ManagedUserPayload struct {
-	ID          string   `json:"id"`
-	Username    string   `json:"username"`
-	DisplayName string   `json:"display_name"`
-	Description string   `json:"description"`
-	RoleID      string   `json:"role_id"`
-	RoleCode    string   `json:"role_code"`
-	RoleName    string   `json:"role_name"`
-	Status      string   `json:"status"`
-	Permissions []string `json:"permissions"`
-	IsSystem    bool     `json:"is_system"`
+	ID                   string   `json:"id"`
+	Username             string   `json:"username"`
+	DisplayName          string   `json:"display_name"`
+	Description          string   `json:"description"`
+	RoleID               string   `json:"role_id"`
+	RoleCode             string   `json:"role_code"`
+	RoleName             string   `json:"role_name"`
+	Status               string   `json:"status"`
+	Permissions          []string `json:"permissions"`
+	IsSystem             bool     `json:"is_system"`
+	Source               string   `json:"source"`
+	ExternalDN           string   `json:"external_dn,omitempty"`
+	ExternalUsername     string   `json:"external_username,omitempty"`
+	Email                string   `json:"email,omitempty"`
+	LastDirectoryLoginAt int64    `json:"last_directory_login_at,omitempty"`
 }
 
 type UserHandlers struct {

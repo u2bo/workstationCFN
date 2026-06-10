@@ -206,6 +206,54 @@ func TestUserHandlersRejectsDirectoryUserPasswordReset(t *testing.T) {
 	}
 }
 
+func TestUserHandlersListUsersIncludesDirectoryProfileFields(t *testing.T) {
+	sqlDB := newIAMServiceTestDB(t)
+	seedIAMHandlersAdminRole(t, sqlDB)
+	seedIAMHandlersUser(t, sqlDB, CreateUserRequest{
+		ID:                "usr_ldap",
+		Username:          "ldap-user",
+		PasswordHash:      "hash:old",
+		Role:              "admin",
+		DisplayName:       "LDAP User",
+		RoleID:            "role_admin",
+		Status:            "active",
+		TokenVersion:      1,
+		PasswordChangedAt: 1000,
+		CreatedAt:         1000,
+		UpdatedAt:         1000,
+	})
+	markIAMHandlerUserAsDirectory(t, sqlDB, "usr_ldap")
+	users := UserHandlers{DB: sqlDB, AuthService: newIAMTestAuthService(sqlDB)}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
+	recorder := httptest.NewRecorder()
+	users.HandleUsers(recorder, req, AuthUser{ID: "admin", Username: "admin", RoleID: "role_admin", RoleCode: "admin"})
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status=%d, want %d body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var envelope struct {
+		Data []map[string]any `json:"data"`
+	}
+	decodeIAMEnvelope(t, recorder, &envelope)
+	if len(envelope.Data) != 1 {
+		t.Fatalf("expected one user, got %+v", envelope.Data)
+	}
+	user := envelope.Data[0]
+	if user["source"] != "ldap" {
+		t.Fatalf("source=%v, want ldap in payload %+v", user["source"], user)
+	}
+	if user["external_username"] != "usr_ldap" || user["external_dn"] != "CN=usr_ldap,OU=Users,DC=example,DC=com" {
+		t.Fatalf("unexpected external identity fields: %+v", user)
+	}
+	if user["email"] != "usr_ldap@example.com" {
+		t.Fatalf("email=%v, want usr_ldap@example.com", user["email"])
+	}
+	if user["last_directory_login_at"] != float64(3000) {
+		t.Fatalf("last_directory_login_at=%v, want 3000", user["last_directory_login_at"])
+	}
+}
+
 func TestHandlersCreateInitialAdminCreatesSystemAdminWithoutSession(t *testing.T) {
 	sqlDB := newIAMServiceTestDB(t)
 	seedIAMHandlersAdminRole(t, sqlDB)
@@ -327,11 +375,15 @@ UPDATE users
 SET source = 'ldap',
     external_id = ?,
     external_dn = ?,
-    external_username = ?
+    external_username = ?,
+    email = ?,
+    last_directory_login_at = ?
 WHERE id = ?`,
 		"external-"+userID,
 		"CN="+userID+",OU=Users,DC=example,DC=com",
 		userID,
+		userID+"@example.com",
+		3000,
 		userID,
 	); err != nil {
 		t.Fatalf("mark user as directory: %v", err)
