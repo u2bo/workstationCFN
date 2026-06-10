@@ -1,12 +1,14 @@
 package directory
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
 
 	"workstation-cfn/internal/server/httpapi"
 	serveriam "workstation-cfn/internal/server/iam"
+	"workstation-cfn/internal/server/shared"
 )
 
 type Handlers struct {
@@ -15,6 +17,7 @@ type Handlers struct {
 	SessionAuth   serveriam.AuthService
 	CookieConfig  serveriam.RefreshCookieConfig
 	RandomID      func(prefix string) (string, error)
+	AuditRecorder shared.AuditRecorder
 }
 
 type loginOptionsResponse struct {
@@ -92,12 +95,24 @@ func (h Handlers) HandleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.DirectoryAuth.Authenticate(r.Context(), req)
 	if err != nil {
+		if auditErr := h.recordAudit(r, ldapLoginFailureAuditEvent(r, req.Username, err)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		writeDirectoryError(w, err)
 		return
 	}
 	bundle, err := h.SessionAuth.CreateSession(r.Context(), result.UserID, r)
 	if err != nil {
+		if auditErr := h.recordAudit(r, ldapLoginFailureAuditEvent(r, req.Username, err)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		writeDirectoryError(w, err)
+		return
+	}
+	if auditErr := h.recordAuditWithActor(r, directoryAuditActorFromAuthUser(r, bundle.Response.User), ldapLoginSuccessAuditEvent(r, result, bundle.SessionID)); auditErr != nil {
+		writeDirectoryError(w, auditErr)
 		return
 	}
 	serveriam.SetRefreshCookie(w, h.CookieConfig, bundle.RefreshToken)
@@ -123,6 +138,10 @@ func (h Handlers) HandleSettings(w http.ResponseWriter, r *http.Request) {
 			writeDirectoryError(w, err)
 			return
 		}
+		if auditErr := h.recordAudit(r, directorySettingsAuditEvent(settings, req)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, settingsResponse(settings))
 	default:
 		writeDirectoryError(w, methodNotAllowed())
@@ -140,11 +159,23 @@ func (h Handlers) HandleTestConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.DirectoryAuth.Client == nil {
+		if auditErr := h.recordAudit(r, directoryTestConnectionAuditEvent(settings, shared.AuditResultFailure, safeDirectoryFailureReason(ErrDirectoryUnavailable))); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		writeDirectoryError(w, ErrDirectoryUnavailable)
 		return
 	}
 	if err := h.DirectoryAuth.Client.TestConnection(r.Context(), settings); err != nil {
+		if auditErr := h.recordAudit(r, directoryTestConnectionAuditEvent(settings, shared.AuditResultFailure, safeDirectoryFailureReason(err))); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		writeDirectoryError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, directoryTestConnectionAuditEvent(settings, shared.AuditResultSuccess, "")); auditErr != nil {
+		writeDirectoryError(w, auditErr)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "connection succeeded"})
@@ -161,7 +192,15 @@ func (h Handlers) HandleTestLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.DirectoryAuth.Authenticate(r.Context(), req)
 	if err != nil {
+		if auditErr := h.recordAudit(r, directoryTestLoginFailureAuditEvent(req.Username, err)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		writeDirectoryError(w, err)
+		return
+	}
+	if auditErr := h.recordAudit(r, directoryTestLoginSuccessAuditEvent(result)); auditErr != nil {
+		writeDirectoryError(w, auditErr)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -203,12 +242,16 @@ func (h Handlers) HandleRoleMappings(w http.ResponseWriter, r *http.Request) {
 			writeDirectoryError(w, err)
 			return
 		}
-		mapping, err := h.Store.q.GetDirectoryRoleMapping(r.Context(), req.ID)
+		mapping, err := h.Store.GetRoleMapping(r.Context(), req.ID)
 		if err != nil {
 			writeDirectoryError(w, err)
 			return
 		}
-		httpapi.WriteJSONStatus(w, http.StatusCreated, roleMappingResponse(roleMappingFromDB(mapping)))
+		if auditErr := h.recordAudit(r, directoryRoleMappingAuditEvent("create_role_mapping", mapping)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
+		httpapi.WriteJSONStatus(w, http.StatusCreated, roleMappingResponse(mapping))
 	default:
 		writeDirectoryError(w, methodNotAllowed())
 	}
@@ -231,10 +274,28 @@ func (h Handlers) HandleRoleMappingRoute(w http.ResponseWriter, r *http.Request)
 			writeDirectoryError(w, err)
 			return
 		}
+		mapping, err := h.Store.GetRoleMapping(r.Context(), id)
+		if err != nil {
+			writeDirectoryError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, directoryRoleMappingAuditEvent("update_role_mapping", mapping)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
+			return
+		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case http.MethodDelete:
+		mapping, err := h.Store.GetRoleMapping(r.Context(), id)
+		if err != nil {
+			writeDirectoryError(w, err)
+			return
+		}
 		if err := h.Store.DeleteRoleMapping(r.Context(), id); err != nil {
 			writeDirectoryError(w, err)
+			return
+		}
+		if auditErr := h.recordAudit(r, directoryRoleMappingAuditEvent("delete_role_mapping", mapping)); auditErr != nil {
+			writeDirectoryError(w, auditErr)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -360,6 +421,8 @@ func directoryHTTPError(err error) error {
 		return err
 	}
 	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return httpapi.HTTPError{Status: http.StatusNotFound, Code: "NOT_FOUND", Message: "directory resource not found"}
 	case errors.Is(err, ErrInvalidCredentials):
 		return httpapi.HTTPError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Message: "invalid username or password"}
 	case errors.Is(err, ErrShadowUserDisabled):

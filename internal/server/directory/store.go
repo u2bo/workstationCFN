@@ -156,6 +156,14 @@ func (s *Store) ListEnabledRoleMappings(ctx context.Context) ([]RoleMapping, err
 	return mappings, nil
 }
 
+func (s *Store) GetRoleMapping(ctx context.Context, id string) (RoleMapping, error) {
+	row, err := s.q.GetDirectoryRoleMapping(ctx, id)
+	if err != nil {
+		return RoleMapping{}, err
+	}
+	return roleMappingFromDB(row), nil
+}
+
 func (s *Store) CreateRoleMapping(ctx context.Context, mapping RoleMapping) error {
 	mapping = normalizeRoleMapping(mapping)
 	if err := s.validateRoleMapping(ctx, mapping); err != nil {
