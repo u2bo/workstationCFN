@@ -20,3 +20,15 @@ test("login form prevents double submit while authentication is pending", () => 
   assert.match(source, /loading=\{isSubmitting\}/);
   assert.match(source, /disabled=\{isSubmitting\}/);
 });
+
+test("login form supports enterprise directory login switch", () => {
+  assert.match(source, /apiClient\s*\.\s*loginOptions/);
+  assert.match(source, /apiClient\.ldapLogin/);
+  assert.match(source, /Segmented/);
+  assert.match(source, /default_login_method/);
+  assert.match(source, /ldap_enabled/);
+  assert.match(source, /loginMethod === "ldap"/);
+  assert.match(source, /mode === "setup"[\s\S]*return/);
+  assert.match(source, /DIRECTORY_UNAVAILABLE/);
+  assert.match(source, /ENTERPRISE_LOGIN_FAILED_MESSAGE/);
+});
