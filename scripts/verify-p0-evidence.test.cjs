@@ -6,9 +6,19 @@ const test = require("node:test");
 
 const { createEvidenceGapReport, verifyEvidenceDirectory } = require("./verify-p0-evidence.cjs");
 
+const temporaryDirs = [];
+
 function makeDir(name) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `workstation-cfn-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `workstation-cfn-${name}-`));
+  temporaryDirs.push(dir);
+  return dir;
 }
+
+test.after(() => {
+  for (const dir of temporaryDirs.reverse()) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function write(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
