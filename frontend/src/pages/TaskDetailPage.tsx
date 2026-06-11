@@ -1,4 +1,4 @@
-import { App as AntdApp, Button, Card, Descriptions, Space, Tabs } from "antd";
+import { App as AntdApp, Button, Card, Descriptions, Space, Tabs, Typography } from "antd";
 import { ArrowLeftOutlined, DeleteOutlined, ReloadOutlined, RetweetOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
@@ -6,6 +6,7 @@ import { ConsoleTable } from "../components/ConsoleTable";
 import { OperationLinks, operationColumnWidth } from "../components/OperationLinks";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
+import { etaConfidenceLabel, etaStatusLabel, etaTooltipText, formatEtaStartRange, formatEtaWaitRange } from "../utils/eta";
 import { formatComputeReservationSummary, formatDurationSeconds, formatTime, valueOrDash } from "../utils/format";
 import type { ComputeTaskEvent, ComputeTaskLogLine, ComputeTaskReservation, ComputeTaskRun } from "../types";
 
@@ -130,6 +131,22 @@ export function TaskDetailPage({ id, navigate }: { id: string; navigate: (next: 
             <Descriptions.Item label="结束时间">{formatTime(task.finished_at)}</Descriptions.Item>
             <Descriptions.Item label="资源预留" span={3}>{formatComputeReservationSummary(task.reservation_summary)}</Descriptions.Item>
             <Descriptions.Item label="错误" span={3}>{valueOrDash(task.error_message || task.error_code)}</Descriptions.Item>
+          </Descriptions>
+        ) : null}
+      </Card>
+
+      <Card className="surface-card" title="ETA 估算" style={{ marginTop: 16 }} loading={taskQuery.isLoading}>
+        {task ? (
+          <Descriptions column={{ xs: 1, md: 2, xl: 3 }} bordered size="small">
+            <Descriptions.Item label="估算状态">{etaStatusLabel(task.eta?.status)}</Descriptions.Item>
+            <Descriptions.Item label="预计等待">{formatEtaWaitRange(task.eta)}</Descriptions.Item>
+            <Descriptions.Item label="预计开始">{formatEtaStartRange(task.eta)}</Descriptions.Item>
+            <Descriptions.Item label="队列位置">{task.eta?.queue_position ? `#${task.eta.queue_position}` : task.queue_position ? `#${task.queue_position}` : "-"}</Descriptions.Item>
+            <Descriptions.Item label="置信度">{etaConfidenceLabel(task.eta?.confidence)}</Descriptions.Item>
+            <Descriptions.Item label="阻塞原因">{valueOrDash(task.eta?.blocking_reason)}</Descriptions.Item>
+            <Descriptions.Item label="估算依据" span={3}>
+              <Typography.Text style={{ whiteSpace: "pre-line" }}>{etaTooltipText(task.eta)}</Typography.Text>
+            </Descriptions.Item>
           </Descriptions>
         ) : null}
       </Card>

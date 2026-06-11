@@ -776,6 +776,18 @@ export interface ComputeTaskReservation {
   updated_at?: string | number;
 }
 
+export interface ComputeTaskEta {
+  status: "estimated" | "insufficient_data" | "blocked" | "not_applicable" | "unknown" | string;
+  queue_position?: number;
+  estimated_wait_seconds_min?: number;
+  estimated_wait_seconds_max?: number;
+  estimated_start_at_min?: string | number;
+  estimated_start_at_max?: string | number;
+  confidence?: "low" | "medium" | "high" | string;
+  basis?: string[];
+  blocking_reason?: string;
+}
+
 export interface ComputeTask {
   id: string;
   name: string;
@@ -804,6 +816,7 @@ export interface ComputeTask {
   external_job_id?: string;
   queue_position?: number;
   queue_wait_seconds?: number;
+  eta?: ComputeTaskEta;
   reservation?: ComputeTaskReservation;
   reservation_summary?: Record<string, unknown>;
   progress_percent?: number;

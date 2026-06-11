@@ -10,6 +10,7 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import { useAuthStore } from "../store/auth";
 import type { ComputeTask } from "../types";
+import { etaConfidenceLabel, etaTooltipText, formatEtaWaitRange } from "../utils/eta";
 import { formatComputeReservationSummary, formatDurationSeconds, formatTime, valueOrDash } from "../utils/format";
 import { hasPermission, permissionCodes } from "../utils/permissions";
 import { computeQueueDeleteDisabledReason } from "./ComputeQueuesPage";
@@ -147,6 +148,17 @@ export function ComputeQueueDetailPage({ id, navigate }: { id: string; navigate:
     { title: "优先级", dataIndex: "priority", width: 90 },
     { title: "队列位置", dataIndex: "queue_position", width: 110, render: (value: number) => (value ? `#${value}` : "-") },
     { title: "等待", dataIndex: "queue_wait_seconds", width: 110, render: formatDurationSeconds },
+    {
+      title: "预计等待",
+      key: "eta",
+      width: 160,
+      ellipsis: true,
+      render: (_: unknown, row: ComputeTask) => {
+        const text = formatEtaWaitRange(row.eta);
+        const confidence = row.eta?.status === "estimated" && row.eta?.confidence ? ` · ${etaConfidenceLabel(row.eta.confidence)}` : "";
+        return <Typography.Text ellipsis={{ tooltip: etaTooltipText(row.eta) }}>{text}{confidence}</Typography.Text>;
+      }
+    },
     {
       title: "原因",
       width: 220,

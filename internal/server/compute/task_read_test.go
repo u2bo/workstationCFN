@@ -74,6 +74,8 @@ func TestTaskReadFromRecordBuildsTaskSummaryAndDetail(t *testing.T) {
 		`INSERT INTO compute_task_templates (id, name, type, version, description, default_image, parameters_schema_json, default_values_json, resource_requirements_json, enabled, created_at, updated_at) VALUES ('tmpl_1', 'LLM Batch', 'llm_batch', '1.0.0', 'desc', 'image', '[]', '{}', '{}', 1, 1000, 1000)`,
 		`INSERT INTO compute_pools (id, name, description, pool_type, status, max_active_tasks, labels_json, created_by, created_at, updated_at) VALUES ('pool_1', 'Pool One', '', 'mixed', 'active', NULL, '{}', NULL, 1000, 1000)`,
 		computeTaskInsertSQL("task_queued", "pool_1", "queued", 1000, "queue_1", "node_1", "queued"),
+		computeTaskInsertSQL("task_history", "pool_1", "succeeded", 500, "queue_1", "node_1", "done"),
+		`UPDATE compute_tasks SET started_at = 100, finished_at = 60100 WHERE id = 'task_history'`,
 		`UPDATE compute_tasks SET queued_at = 900, parameters_json = '{"model":"bge"}', resource_request_json = '{"gpu_count":1}', schedule_result_json = '{"phase":"queued"}' WHERE id = 'task_queued'`,
 		`INSERT INTO compute_task_reservations (id, task_id, run_id, node_id, status, cpu_milli, memory_bytes, gpu_count, npu_count, reason, reserved_at, created_at, updated_at) VALUES ('res_1', 'task_queued', 'run_1', 'node_1', 'active', 1000, 2048, 1, 0, 'scheduled', 950, 950, 950)`,
 		`INSERT INTO compute_task_runs (id, task_id, attempt, status, runner_type, external_job_id, node_id, started_at, result_json, created_at) VALUES ('run_1', 'task_queued', 1, 'running', 'k3s_job', 'job_1', 'node_1', 960, '{"ok":true}', 960)`,
@@ -114,6 +116,10 @@ func TestTaskReadFromRecordBuildsTaskSummaryAndDetail(t *testing.T) {
 	if item["queue_position"] != int64(1) || item["queue_wait_seconds"] != int64(5) {
 		t.Fatalf("unexpected queue info: %+v", item)
 	}
+	eta := item["eta"].(map[string]any)
+	if eta["status"] != string(ETAStatusEstimated) {
+		t.Fatalf("unexpected ETA: %+v", eta)
+	}
 	if item["node"].(map[string]any)["name"] != "Node One" {
 		t.Fatalf("unexpected node summary: %+v", item["node"])
 	}
@@ -151,5 +157,9 @@ func TestTaskReadListBuildsMappedTaskRows(t *testing.T) {
 	}
 	if items[0]["status"] != "running" || items[1]["status"] != "queued" {
 		t.Fatalf("unexpected task list statuses: %+v", items)
+	}
+	eta := items[0]["eta"].(map[string]any)
+	if eta["status"] != string(ETAStatusNotApplicable) {
+		t.Fatalf("unexpected terminal ETA: %+v", eta)
 	}
 }

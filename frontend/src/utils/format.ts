@@ -63,6 +63,12 @@ export function formatDurationSeconds(value?: number | null) {
   return restMinutes ? `${hours} 小时 ${restMinutes} 分` : `${hours} 小时`;
 }
 
+export function formatDurationRangeSeconds(min?: number | null, max?: number | null) {
+  if (min === undefined || min === null || max === undefined || max === null) return "-";
+  if (min === max) return formatDurationSeconds(min);
+  return `${formatDurationSeconds(min)} - ${formatDurationSeconds(max)}`;
+}
+
 export function formatComputeReservationSummary(summary?: ReservationSummaryLike | null) {
   const cpuMilli = numericValue(summary, "cpu_milli", "reserved_cpu_milli");
   const memoryBytes = numericValue(summary, "memory_bytes", "reserved_memory_bytes");

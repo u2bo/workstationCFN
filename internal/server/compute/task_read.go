@@ -78,6 +78,7 @@ func (r TaskRead) FromRecord(ctx context.Context, row ComputeTaskRecord, detail 
 		item["queue_position"] = r.queuePosition(row)
 		item["queue_wait_seconds"] = QueueWaitSeconds(r.nowMillis(), pointerInt64Value(row.QueuedAt), row.QueuedAt != nil)
 	}
+	item["eta"] = r.eta(row)
 	if row.QueueID != "" {
 		if queue, err := GetComputeQueue(r.DB, row.QueueID); err == nil {
 			item["queue_name"] = queue.Name
@@ -173,6 +174,13 @@ func (r TaskRead) nowMillis() int64 {
 		return r.NowMillis()
 	}
 	return time.Now().UnixMilli()
+}
+
+func (r TaskRead) eta(row ComputeTaskRecord) map[string]any {
+	return ETAEstimator{
+		DB:        r.DB,
+		NowMillis: r.nowMillis,
+	}.Estimate(row).Map()
 }
 
 func reservationFromRecord(record ReservationRecord) Reservation {

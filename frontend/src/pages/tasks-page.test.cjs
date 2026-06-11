@@ -112,6 +112,8 @@ test("compute task pages expose queue and reservation state", () => {
   assert.match(create, /所属队列/);
   assert.match(list, /queue_position/);
   assert.match(list, /queue_wait_seconds/);
+  assert.match(list, /formatEtaWaitRange/);
+  assert.match(list, /etaTooltipText/);
   assert.match(list, /queue_name/);
   assert.match(list, /reservation_summary/);
   assert.match(list, /formatComputeReservationSummary/);
@@ -128,6 +130,9 @@ test("compute task pages expose queue and reservation state", () => {
   assert.match(detail, /QUEUE_PAUSED|QUEUE_CONCURRENCY_LIMIT|QUEUE_POOL_CONFLICT/);
   assert.match(detail, /queue_position/);
   assert.match(detail, /queue_wait_seconds/);
+  assert.match(detail, /formatEtaWaitRange/);
+  assert.match(detail, /formatEtaStartRange/);
+  assert.match(detail, /etaTooltipText/);
   assert.match(detail, /reservation_summary/);
   assert.match(detail, /reservations/);
   assert.match(detail, /ComputeTaskReservation/);
@@ -150,6 +155,14 @@ test("compute task pages expose scheduler governance state", () => {
   assert.match(detail, /调度与预留|璋冨害涓庨鐣?/);
   assert.match(detail, /CONCURRENCY_LIMIT/);
   assert.match(detail, /NODE_CONCURRENCY_LIMIT/);
+});
+
+test("compute queue detail exposes ETA estimates for queued tasks", () => {
+  const detail = read("src/pages/ComputeQueueDetailPage.tsx");
+
+  assert.match(detail, /formatEtaWaitRange/);
+  assert.match(detail, /etaTooltipText/);
+  assert.match(detail, /etaConfidenceLabel/);
 });
 
 test("compute task create node selector displays runtime scheduling and scheduler states", () => {

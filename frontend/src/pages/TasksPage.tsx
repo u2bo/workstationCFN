@@ -8,6 +8,7 @@ import { OperationLinks, operationColumnWidth } from "../components/OperationLin
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import { useAuthStore } from "../store/auth";
+import { etaConfidenceLabel, etaTooltipText, formatEtaWaitRange } from "../utils/eta";
 import { formatComputeReservationSummary, formatDurationSeconds, formatTime, valueOrDash } from "../utils/format";
 import { hasPermission, permissionCodes } from "../utils/permissions";
 import type { ComputeTask } from "../types";
@@ -127,6 +128,17 @@ export function TasksPage({ navigate }: { navigate: (next: string) => void }) {
               { title: "状态", dataIndex: "status", width: 120, render: (status) => <StatusTag status={status} /> },
               { title: "队列位置", dataIndex: "queue_position", width: 120, render: (value) => (value ? `#${value}` : "-") },
               { title: "等待时长", dataIndex: "queue_wait_seconds", width: 130, render: formatDurationSeconds },
+              {
+                title: "预计等待",
+                key: "eta",
+                width: 170,
+                ellipsis: true,
+                render: (_, row) => {
+                  const text = formatEtaWaitRange(row.eta);
+                  const confidence = row.eta?.status === "estimated" && row.eta?.confidence ? ` · ${etaConfidenceLabel(row.eta.confidence)}` : "";
+                  return <Typography.Text ellipsis={{ tooltip: etaTooltipText(row.eta) }}>{text}{confidence}</Typography.Text>;
+                }
+              },
               {
                 title: "阶段/原因",
                 key: "current_step",
