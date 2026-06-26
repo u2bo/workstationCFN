@@ -74,4 +74,10 @@ func TestServiceDeployDeviceTypeAndNeedsGPU(t *testing.T) {
 	if NeedsGPU(map[string]any{"device_type": "cpu", "gpu_count": 1}) {
 		t.Fatal("cpu service should not need GPU")
 	}
+	if got := ServiceGPUResourceName(map[string]any{"device_type": "gpu"}); got != "nvidia.com/gpu" {
+		t.Fatalf("default GPU resource name=%q", got)
+	}
+	if got := ServiceGPUResourceName(map[string]any{"device_type": "gpu", "gpu_runtime_resource_name": "amd.com/gpu"}); got != "amd.com/gpu" {
+		t.Fatalf("explicit GPU resource name=%q", got)
+	}
 }

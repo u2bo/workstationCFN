@@ -20,6 +20,7 @@ const permissionCodes = {
   auditView: "audit:view",
   auditExport: "audit:export",
   opsView: "ops:view",
+  identityProviderView: "identity_provider:view",
   directoryView: "directory:view",
   usersView: "users:view",
   rolesView: "roles:view"
@@ -53,6 +54,7 @@ export function selectedMenuKey(hash: string) {
   if (hash.startsWith("#/logs")) return "logs";
   if (hash.startsWith("#/audit-events")) return "audit-events";
   if (hash.startsWith("#/ops")) return "ops";
+  if (hash.startsWith("#/system/identity-providers")) return "identity-providers";
   if (hash.startsWith("#/system/directory")) return "directory";
   if (hash.startsWith("#/users")) return "users";
   if (hash.startsWith("#/roles")) return "roles";
@@ -76,6 +78,7 @@ export function firstAllowedRoute(user: UserLike | null | undefined) {
   if (hasPermission(user, permissionCodes.alertsView)) return "#/alerts";
   if (hasPermission(user, permissionCodes.logsView)) return "#/logs";
   if (hasPermission(user, permissionCodes.auditView)) return "#/audit-events";
+  if (hasPermission(user, permissionCodes.identityProviderView)) return "#/system/identity-providers";
   if (hasPermission(user, permissionCodes.directoryView)) return "#/system/directory";
   if (hasPermission(user, permissionCodes.usersView)) return "#/users";
   if (hasPermission(user, permissionCodes.rolesView)) return "#/roles";
@@ -143,6 +146,9 @@ export function buildNavItems(user: UserLike | null | undefined): NavItemDefinit
   }
 
   const systemChildren: NavItemDefinition[] = [];
+  if (hasPermission(user, permissionCodes.identityProviderView)) {
+    systemChildren.push({ key: "identity-providers", icon: "identity-providers", label: "身份提供商", route: "#/system/identity-providers" });
+  }
   if (hasPermission(user, permissionCodes.directoryView)) {
     systemChildren.push({ key: "directory", icon: "directory", label: "企业账号", route: "#/system/directory" });
   }

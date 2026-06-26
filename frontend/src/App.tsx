@@ -28,38 +28,29 @@ import { apiClient, getStoredToken } from "./api/client";
 import { buildNavItems, firstAllowedRoute, flattenNavItems, selectedMenuKey, type NavItemDefinition } from "./app-shell-config";
 import { filterGlobalSearchGroups, summarizeGlobalHeaderMetrics, type GlobalSearchResult } from "./app-shell-global-search";
 import { useHashRoute } from "./hooks/useHashRoute";
-import { AlertsPage } from "./pages/AlertsPage";
-import { AuditEventsPage } from "./pages/AuditEventsPage";
-import { AuthPage } from "./pages/AuthPage";
-import { BackupRestorePage } from "./pages/BackupRestorePage";
-import { ComputePoolDetailPage } from "./pages/ComputePoolDetailPage";
-import { ComputePoolsPage } from "./pages/ComputePoolsPage";
-import { ComputeQuotaDetailPage } from "./pages/ComputeQuotaDetailPage";
-import { ComputeQuotasPage } from "./pages/ComputeQuotasPage";
-import { ComputeQueueDetailPage } from "./pages/ComputeQueueDetailPage";
-import { ComputeQueuesPage } from "./pages/ComputeQueuesPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { DeployPage } from "./pages/DeployPage";
-import { DirectorySettingsPage } from "./pages/DirectorySettingsPage";
-import { InstallWizardPage } from "./pages/InstallWizardPage";
-import { LogsPage } from "./pages/LogsPage";
-import { NodeDetailPage } from "./pages/NodeDetailPage";
-import { NodeDiscoveryPage } from "./pages/NodeDiscoveryPage";
-import { NodeJoinPage } from "./pages/NodeJoinPage";
-import { NodesPage } from "./pages/NodesPage";
-import { OpsWorkbenchPage } from "./pages/OpsWorkbenchPage";
-import { PlatformDeploymentPage } from "./pages/PlatformDeploymentPage";
-import { PlatformServerStatusPage } from "./pages/PlatformServerStatusPage";
-import { RolesPage } from "./pages/RolesPage";
-import { ResourceTopologyPage } from "./pages/ResourceTopologyPage";
-import { ServiceDetailPage } from "./pages/ServiceDetailPage";
-import { ServicesPage } from "./pages/ServicesPage";
-import { TaskCreatePage } from "./pages/TaskCreatePage";
-import { TaskDetailPage } from "./pages/TaskDetailPage";
-import { TasksOverviewPage } from "./pages/TasksOverviewPage";
-import { TasksPage } from "./pages/TasksPage";
-import { SchedulerPolicyPage } from "./pages/SchedulerPolicyPage";
-import { UsersPage } from "./pages/UsersPage";
+import { AlertsPage } from "./pages/ops/alerts";
+import { AuditEventsPage } from "./pages/ops/audit";
+import { AuthCallbackPage, AuthPage } from "./pages/auth";
+import { BackupRestorePage } from "./pages/platform/backup";
+import { ComputePoolDetailPage, ComputePoolsPage } from "./pages/compute/pools";
+import { ComputeQuotaDetailPage, ComputeQuotasPage } from "./pages/compute/quotas";
+import { ComputeQueueDetailPage, ComputeQueuesPage } from "./pages/compute/queues";
+import { DashboardPage } from "./pages/dashboard";
+import { DeployPage } from "./pages/services";
+import { DirectorySettingsPage } from "./pages/system/directory";
+import { IdentityProvidersPage } from "./pages/system/identity-providers";
+import { InstallWizardPage } from "./pages/platform/install";
+import { LogsPage } from "./pages/ops/logs";
+import { NodeDetailPage, NodeDiscoveryPage, NodeJoinPage, NodesPage } from "./pages/nodes";
+import { OpsWorkbenchPage } from "./pages/ops/workbench";
+import { PlatformDeploymentPage } from "./pages/platform/deployment";
+import { PlatformServerStatusPage } from "./pages/platform/status";
+import { RolesPage } from "./pages/system/roles";
+import { ResourceTopologyPage } from "./pages/topology";
+import { ServiceDetailPage, ServicesPage } from "./pages/services";
+import { TaskCreatePage, TaskDetailPage, TasksOverviewPage, TasksPage } from "./pages/tasks";
+import { SchedulerPolicyPage } from "./pages/compute/scheduler";
+import { UsersPage } from "./pages/system/users";
 import { useAuthStore } from "./store/auth";
 import type { ApiUser } from "./types";
 import { hasPermission, permissionCodes } from "./utils/permissions";
@@ -87,6 +78,7 @@ const menuIcons: Record<string, ReactNode> = {
   logs: <FileSearchOutlined />,
   audit: <AuditOutlined />,
   "directory": <ClusterOutlined />,
+  "identity-providers": <KeyOutlined />,
   users: <UserOutlined />,
   roles: <KeyOutlined />,
   "ops-management": <ControlOutlined />,
@@ -218,6 +210,9 @@ function RoutedPage({ hash, navigate, user }: { hash: string; navigate: (next: s
   }
   if (hash === "#/system/directory") {
     return hasPermission(user, permissionCodes.directoryView) ? <DirectorySettingsPage /> : <AccessDenied navigate={navigate} user={user} />;
+  }
+  if (hash === "#/system/identity-providers") {
+    return hasPermission(user, permissionCodes.identityProviderView) ? <IdentityProvidersPage /> : <AccessDenied navigate={navigate} user={user} />;
   }
   if (hash === "#/users") {
     return hasPermission(user, permissionCodes.usersView) ? <UsersPage navigate={navigate} /> : <AccessDenied navigate={navigate} user={user} />;
@@ -471,7 +466,7 @@ export default function App() {
   }, [clearSession, meQuery.isError]);
 
   useEffect(() => {
-    if (bootstrapQuery.data?.initialized && !token && !sessionRestoreQuery.isLoading && hash !== "#/login") navigate("#/login");
+    if (bootstrapQuery.data?.initialized && !token && !sessionRestoreQuery.isLoading && hash !== "#/login" && !hash.startsWith("#/auth/callback")) navigate("#/login");
     if (bootstrapQuery.data?.initialized === false && hash !== "#/install" && hash !== "#/setup") navigate("#/install");
   }, [bootstrapQuery.data?.initialized, hash, navigate, sessionRestoreQuery.isLoading, token]);
 
@@ -510,6 +505,8 @@ export default function App() {
           hash === "#/setup" ? <AuthPage mode="setup" navigate={navigate} /> : <InstallWizardPage navigate={navigate} />
         ) : !token && sessionRestoreQuery.isLoading ? (
           <Spin fullscreen tip="正在恢复会话" />
+        ) : !token && hash.startsWith("#/auth/callback") ? (
+          <AuthCallbackPage navigate={navigate} />
         ) : !token ? (
           <AuthPage mode="login" navigate={navigate} />
         ) : meQuery.isLoading ? (

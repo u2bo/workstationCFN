@@ -59,3 +59,29 @@ func TestRenderJobManifestIncludesSchedulingResourcesEnvAndVolumes(t *testing.T)
 		}
 	}
 }
+
+func TestRenderJobManifestUsesExplicitGPUResourceName(t *testing.T) {
+	manifest := RenderJobManifest(JobManifestContext{
+		Namespace:    "workstation-tasks",
+		JobName:      "wscfn-task-amd-1",
+		NodeSelector: "amd-worker-01",
+		Spec: RunSpec{
+			TaskID:     "ctask_amd",
+			RunID:      "crun_amd",
+			Attempt:    1,
+			TemplateID: "ctpl_llm_batch",
+			Image:      "rocm/dev-ubuntu-22.04:latest",
+			ResourceRequest: map[string]any{
+				"device_type":               "gpu",
+				"gpu_count":                 2,
+				"gpu_runtime_resource_name": "amd.com/gpu",
+			},
+		},
+	})
+	if !strings.Contains(manifest, "amd.com/gpu: 2") {
+		t.Fatalf("manifest missing AMD GPU resource:\n%s", manifest)
+	}
+	if strings.Contains(manifest, "nvidia.com/gpu") {
+		t.Fatalf("manifest should not include NVIDIA GPU resource when AMD is requested:\n%s", manifest)
+	}
+}

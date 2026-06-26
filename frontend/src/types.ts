@@ -83,11 +83,90 @@ export interface ManagedUser {
   last_directory_login_at?: string | number;
 }
 
+export interface LoginProviderOption {
+  id: string;
+  type: "oidc" | "ldap" | "oauth2" | "saml" | string;
+  label: string;
+  login_mode: "redirect" | "password";
+  default?: boolean;
+}
+
 export interface LoginOptions {
   local_enabled: boolean;
-  ldap_enabled: boolean;
-  ldap_label: string;
-  default_login_method: "local" | "ldap";
+  ldap_enabled?: boolean;
+  ldap_label?: string;
+  default_login_method: "local" | "ldap" | "provider";
+  providers?: LoginProviderOption[];
+}
+
+export interface IdentityProviderOIDCConfig {
+  issuer_url: string;
+  client_id: string;
+  scopes?: string[];
+  authorization_url?: string;
+  token_url?: string;
+  userinfo_url?: string;
+  jwks_url?: string;
+  subject_claim?: string;
+  username_claim?: string;
+  display_name_claim?: string;
+  email_claim?: string;
+  groups_claim?: string;
+  allow_unverified_email?: boolean;
+}
+
+export interface IdentityProviderSAMLConfig {
+  sp_entity_id?: string;
+  acs_url?: string;
+  idp_metadata_url?: string;
+  idp_metadata_xml?: string;
+  idp_entity_id?: string;
+  idp_sso_url?: string;
+  idp_certificate?: string;
+  name_id_format?: string;
+  subject_attribute?: string;
+  username_attribute?: string;
+  display_name_attribute?: string;
+  email_attribute?: string;
+  groups_attribute?: string;
+  require_signed_response?: boolean;
+  require_signed_assertion?: boolean;
+  clock_skew_seconds?: number;
+}
+
+export interface IdentityProvider {
+  id: string;
+  name: string;
+  type: "oidc" | "ldap" | "oauth2" | "saml" | string;
+  provider_type?: string;
+  enabled: boolean;
+  login_label: string;
+  default_login: boolean;
+  default_role_id?: string;
+  oidc?: IdentityProviderOIDCConfig;
+  saml?: IdentityProviderSAMLConfig;
+  client_secret?: string;
+  client_secret_set?: boolean;
+  last_test_status?: string;
+  last_test_message?: string;
+  last_test_at?: string | number;
+  created_at?: string | number;
+  updated_at?: string | number;
+  updated_by?: string;
+}
+
+export interface IdentityProviderMapping {
+  id: string;
+  provider_id: string;
+  mapping_type: "group" | "claim" | "attribute" | string;
+  source_key: string;
+  match_type: "equals" | "contains" | "regex" | string;
+  match_value: string;
+  role_id: string;
+  priority: number;
+  enabled: boolean;
+  created_at?: string | number;
+  updated_at?: string | number;
 }
 
 export interface DirectorySettings {

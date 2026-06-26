@@ -23,6 +23,46 @@ function parseJson(text) {
   }
 }
 
+function normalizeGpuVendor(value) {
+  const normalized = String(value || "nvidia").trim().toLowerCase();
+  if (normalized === "amd" || normalized === "rocm") return "amd";
+  return "nvidia";
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function gpuVendorProfile(value) {
+  const vendor = normalizeGpuVendor(value);
+  if (vendor === "amd") {
+    return {
+      vendor,
+      label: "AMD",
+      resourceName: "amd.com/gpu",
+      smiFiles: ["amd-smi.txt", "rocm-smi.txt"],
+      smiPattern: /AMD|ROCm|amd-smi|rocm-smi|Instinct/i,
+      runtimeSignals: [
+        ["amd-smi or rocm-smi", /amd-smi|rocm-smi/i],
+        ["amd.com/gpu", /amd\.com\/gpu/i],
+        ["AMD device-plugin", /device-plugin/i],
+      ],
+    };
+  }
+  return {
+    vendor,
+    label: "NVIDIA",
+    resourceName: "nvidia.com/gpu",
+    smiFiles: ["nvidia-smi.txt"],
+    smiPattern: /NVIDIA-SMI|Driver Version/i,
+    runtimeSignals: [
+      ["nvidia-smi", /nvidia-smi/i],
+      ["nvidia.com/gpu", /nvidia\.com\/gpu/i],
+      ["NVIDIA device-plugin", /device-plugin/i],
+    ],
+  };
+}
+
 function countReadyNodes(text) {
   if (!text) return 0;
   return readyNodeNames(text).size;
@@ -49,15 +89,17 @@ function countReadyControlPlaneNodes(text) {
     .filter((line) => /\bcontrol-plane\b|\bmaster\b/i.test(line)).length;
 }
 
-function countGpuCapacity(text) {
+function countGpuCapacity(text, gpuVendor = "nvidia") {
   if (!text) return 0;
+  const profile = gpuVendorProfile(gpuVendor);
+  const resourcePattern = escapeRegExp(profile.resourceName);
   let total = 0;
-  const matches = text.matchAll(/nvidia\.com\/gpu:\s*([0-9]+)/g);
+  const matches = text.matchAll(new RegExp(`${resourcePattern}:\\s*([0-9]+)`, "g"));
   for (const match of matches) {
     total += Number.parseInt(match[1], 10) || 0;
   }
   if (total > 0) return total;
-  return (text.match(/nvidia\.com\/gpu/g) || []).length;
+  return (text.match(new RegExp(resourcePattern, "g")) || []).length;
 }
 
 function countNpuCapacity(text) {
@@ -419,13 +461,14 @@ function verifyAgentInstallEvidenceBundle(evidenceDir, agentInstallEvidenceDirs,
 
 function gpuRuntimeFailureCount(text) {
   if (!text) return null;
-  const match = text.match(/GPU runtime preflight completed with\s+([0-9]+)\s+failure\(s\)/i);
+  const match = text.match(/(?:AMD\s+)?GPU runtime preflight completed with\s+([0-9]+)\s+failure\(s\)/i);
   if (!match) return null;
   return Number.parseInt(match[1], 10);
 }
 
-function verifyGpuRuntimePreflightBundle(dir, expectedGpuNodes, strictSite, failures, checks) {
+function verifyGpuRuntimePreflightBundle(dir, expectedGpuNodes, strictSite, gpuVendor, failures, checks) {
   if (expectedGpuNodes <= 0) return;
+  const profile = gpuVendorProfile(gpuVendor);
   const reportPath = path.join(dir, "gpu-runtime-preflight.txt");
   const reportText = readText(reportPath);
   if (!reportText) {
@@ -443,12 +486,7 @@ function verifyGpuRuntimePreflightBundle(dir, expectedGpuNodes, strictSite, fail
     failures.push(`GPU runtime preflight has failures: ${failureCount}`);
     return;
   }
-  const requiredSignals = [
-    ["nvidia-smi", /nvidia-smi/i],
-    ["nvidia.com/gpu", /nvidia\.com\/gpu/i],
-    ["NVIDIA device-plugin", /device-plugin/i],
-  ];
-  for (const [label, pattern] of requiredSignals) {
+  for (const [label, pattern] of profile.runtimeSignals) {
     if (!pattern.test(reportText)) {
       failures.push(`GPU runtime preflight evidence must mention ${label}`);
       return;
@@ -985,8 +1023,9 @@ function verifyBgeEvidence(evidenceDir, strictSite, failures, checks) {
   }
 }
 
-function verifyServiceResourceUsage(evidenceDir, expectedGpuNodes, strictSite, failures, checks) {
+function verifyServiceResourceUsage(evidenceDir, expectedGpuNodes, strictSite, gpuVendor, failures, checks) {
   if (!strictSite) return;
+  const profile = gpuVendorProfile(gpuVendor);
   const usageText = readText(path.join(evidenceDir, "service-resource-usage.txt"));
   if (!usageText) {
     failures.push("strict site verification requires service resource usage evidence: service-resource-usage.txt");
@@ -1006,8 +1045,8 @@ function verifyServiceResourceUsage(evidenceDir, expectedGpuNodes, strictSite, f
     failures.push("service-resource-usage.txt must include BGE service resource usage");
     return;
   }
-  if (expectedGpuNodes > 0 && !/nvidia\.com\/gpu/i.test(usageText)) {
-    failures.push("service-resource-usage.txt must include nvidia.com/gpu allocation signal when GPU nodes are expected");
+  if (expectedGpuNodes > 0 && !new RegExp(escapeRegExp(profile.resourceName), "i").test(usageText)) {
+    failures.push(`service-resource-usage.txt must include ${profile.resourceName} allocation signal when GPU nodes are expected`);
     return;
   }
   checks.push("service resource usage evidence includes CPU, memory, and accelerator allocation signals");
@@ -1056,13 +1095,13 @@ function isDateLikeReportValue(value) {
 const requiredManualAcceptanceChecklistItems = [
   ["control-plane install", /control plane|install-report|30 minutes|30 分钟|主节点|涓昏妭鐐/i],
   ["3 child nodes", /3\s*(worker|child|node)|worker nodes|agent install|子节点|瀛愯妭鐐|Agent/i],
-  ["GPU runtime", /GPU runtime|gpu-runtime-preflight|nvidia\.com\/gpu|NVIDIA GPU|GPU/i],
+  ["GPU runtime", /GPU runtime|gpu-runtime-preflight|nvidia\.com\/gpu|amd\.com\/gpu|NVIDIA GPU|AMD GPU|GPU/i],
   ["dashboard API", /api-dashboard-overview|node_health|service_health|incidents|dashboard overview/i],
   ["service list API", /api-services|Ollama.*OpenWebUI.*BGE|OpenWebUI.*BGE|BGE.*Ollama/i],
   ["Ollama deployment", /Ollama.*(deploy|rollout|api|11434|部署|閮ㄧ讲)|ollama-rollout|ollama-service/i],
   ["OpenWebUI model call", /OpenWebUI.*(model call|OLLAMA_BASE_URL|svc\.cluster\.local|模型调用|妯″瀷)|openwebui-model-call/i],
   ["BGE service response", /BGE.*(Embedding|Rerank|response|vector|score|向量|分数|鍚戦噺|鍒嗘暟)|embedding-response|rerank-response/i],
-  ["service resource usage", /service-resource-usage|CPU.*memory|CPU.*内存|CPU.*鍐呭瓨|nvidia\.com\/gpu/i],
+  ["service resource usage", /service-resource-usage|CPU.*memory|CPU.*内存|CPU.*鍐呭瓨|nvidia\.com\/gpu|amd\.com\/gpu/i],
   ["UI screenshots", /ui-dashboard-overview|ui-nodes-list|ui-services-list|ui-failure-drill|screenshot|截图|鎴浘/i],
   ["failure drill", /failure drill|node offline|deployment failure|health failure|异常演练|节点离线|部署失败|服务异常|寮傚父|绂荤嚎/i],
 ];
@@ -1128,6 +1167,8 @@ function verifyEvidenceDirectory(evidenceDir, options = {}) {
   const expectedNodesInput = options.expectedNodes ?? process.env.EXPECTED_NODES ?? 4;
   const expectedGpuNodesInput = options.expectedGpuNodes ?? process.env.EXPECTED_GPU_NODES ?? 1;
   const expectedNpuNodesInput = options.expectedNpuNodes ?? process.env.EXPECTED_NPU_NODES ?? 0;
+  const gpuVendor = normalizeGpuVendor(options.gpuVendor || process.env.GPU_VENDOR || "nvidia");
+  const gpuProfile = gpuVendorProfile(gpuVendor);
   const strictSite = optionEnabled(options.strictSite || process.env.STRICT_SITE || process.env.P0_STRICT_SITE);
   const failureDrillDir = options.failureDrillDir || process.env.FAILURE_DRILL_DIR || evidenceDir;
   const troubleshootingDir = options.troubleshootingDir || process.env.TROUBLESHOOTING_DIR || "";
@@ -1192,11 +1233,11 @@ function verifyEvidenceDirectory(evidenceDir, options = {}) {
   if (!describeText) {
     addMissingFileFailure(failures, "kubectl-describe-nodes.txt");
   } else {
-    const gpuCapacity = countGpuCapacity(describeText);
+    const gpuCapacity = countGpuCapacity(describeText, gpuVendor);
     if (gpuCapacity < expectedGpuNodes) {
-      failures.push(`expected at least ${expectedGpuNodes} NVIDIA GPU capacity, found ${gpuCapacity}`);
+      failures.push(`expected at least ${expectedGpuNodes} ${gpuProfile.label} GPU capacity, found ${gpuCapacity}`);
     } else {
-      checks.push(`found NVIDIA GPU capacity ${gpuCapacity}`);
+      checks.push(`found ${gpuProfile.label} GPU capacity ${gpuCapacity}`);
     }
     if (expectedNpuNodes > 0) {
       const npuCapacity = countNpuCapacity(describeText);
@@ -1208,11 +1249,16 @@ function verifyEvidenceDirectory(evidenceDir, options = {}) {
     }
   }
 
-  const smiText = readText(file("nvidia-smi.txt"));
+  const smiEvidence = gpuProfile.smiFiles
+    .map((name) => ({ name, text: readText(file(name)) }))
+    .find((item) => item.text);
+  const smiText = smiEvidence ? smiEvidence.text : "";
   if (expectedGpuNodes > 0 && !smiText) {
-    addMissingFileFailure(failures, "nvidia-smi.txt");
-  } else if (expectedGpuNodes > 0 && !/NVIDIA-SMI|Driver Version/i.test(smiText)) {
-    failures.push("nvidia-smi.txt must include NVIDIA driver output");
+    addMissingFileFailure(failures, gpuProfile.smiFiles.join(" or "));
+  } else if (expectedGpuNodes > 0 && !gpuProfile.smiPattern.test(smiText)) {
+    failures.push(`${smiEvidence.name} must include ${gpuProfile.label} driver output`);
+  } else if (expectedGpuNodes > 0) {
+    checks.push(`${gpuProfile.label} GPU evidence is present`);
   }
 
   const npuSmiText = readText(file("npu-smi.txt"));
@@ -1255,7 +1301,7 @@ function verifyEvidenceDirectory(evidenceDir, options = {}) {
 
   verifyRolloutEvidence(evidenceDir, strictSite, failures, checks);
   verifyBgeEvidence(evidenceDir, strictSite, failures, checks);
-  verifyServiceResourceUsage(evidenceDir, expectedGpuNodes, strictSite, failures, checks);
+  verifyServiceResourceUsage(evidenceDir, expectedGpuNodes, strictSite, gpuVendor, failures, checks);
   verifyUiVisualEvidence(evidenceDir, strictSite, failures, checks);
 
   verifyFailureDrillBundle(failureDrillDir, strictSite, failures, checks);
@@ -1318,7 +1364,7 @@ function verifyEvidenceDirectory(evidenceDir, options = {}) {
   verifyInstallEvidenceBundle(installEvidenceDir, failures, checks);
   verifyControlPlaneInstallDuration(installEvidenceDir, strictSite, failures, checks);
   verifyAgentInstallEvidenceBundle(evidenceDir, agentInstallEvidenceDirs, expectedNodes, strictSite, nodesText, failures, checks);
-  verifyGpuRuntimePreflightBundle(gpuRuntimeDir, expectedGpuNodes, strictSite, failures, checks);
+  verifyGpuRuntimePreflightBundle(gpuRuntimeDir, expectedGpuNodes, strictSite, gpuVendor, failures, checks);
   verifyNpuRuntimePreflightBundle(evidenceDir, expectedNpuNodes, strictSite, failures, checks);
   const agentNodeNames = collectAgentInstallNodeNames(evidenceDir, agentInstallEvidenceDirs);
   verifyApiNodeGpuMetrics(evidenceDir, expectedGpuNodes, strictSite, nodesText, agentNodeNames, failures, checks);
@@ -1359,7 +1405,7 @@ function actionHintsForFailures(failures) {
   if (/preflight|control-plane preflight|gpu preflight|worker preflight/i.test(joined)) {
     hints.add("Run `PREFLIGHT_ROLE=control-plane bash scripts/p0-site-preflight.sh` on the master, `PREFLIGHT_ROLE=gpu bash scripts/p0-site-preflight.sh` on the GPU worker, and `PREFLIGHT_ROLE=npu bash scripts/p0-site-preflight.sh` on NPU workers when expected, then pass the report directories with `--preflight-dir`.");
   }
-  if (/kubectl|nvidia-smi|ollama|openwebui|embedding|rerank|p0-acceptance-report|healthz|Ready nodes|control-plane node|GPU capacity/i.test(joined)) {
+  if (/kubectl|nvidia-smi|amd-smi|rocm-smi|ollama|openwebui|embedding|rerank|p0-acceptance-report|healthz|Ready nodes|control-plane node|GPU capacity/i.test(joined)) {
     hints.add("Run `bash scripts/collect-p0-evidence.sh` after services are deployed to refresh the evidence bundle.");
     hints.add("Run `bash scripts/p0-acceptance-check.sh` with `OLLAMA_URL`, `OPENWEBUI_URL`, `EMBEDDING_URL` or `RERANK_URL` to capture live smoke-test output.");
   }
@@ -1369,7 +1415,7 @@ function actionHintsForFailures(failures) {
   if (/rollout|service evidence|ollama-rollout|openwebui-rollout|bge-.*rollout|exposed HTTP port/i.test(joined)) {
     hints.add("Run `bash scripts/collect-p0-evidence.sh` with OLLAMA_DEPLOYMENT, OPENWEBUI_DEPLOYMENT, EMBEDDING_DEPLOYMENT or RERANK_DEPLOYMENT set so rollout and Service evidence files are archived.");
   }
-  if (/service-resource-usage|resource usage|CPU and memory|nvidia\.com\/gpu allocation/i.test(joined)) {
+  if (/service-resource-usage|resource usage|CPU and memory|nvidia\.com\/gpu allocation|amd\.com\/gpu allocation/i.test(joined)) {
     hints.add("Ensure metrics-server is available, then rerun `bash scripts/collect-p0-evidence.sh` so `service-resource-usage.txt` includes `kubectl top pods --containers` output and pod resource declarations.");
   }
   if (/UI visual evidence|ui-dashboard-overview|ui-nodes-list|ui-services-list|ui-failure-drill/i.test(joined)) {
@@ -1379,7 +1425,7 @@ function actionHintsForFailures(failures) {
     hints.add("After sending one chat through OpenWebUI, save the screenshot note or API response as `openwebui-model-call.txt`, or pass `OPENWEBUI_MODEL_CALL_FILE=<file>` to `collect-p0-evidence.sh`.");
   }
   if (/GPU runtime preflight/i.test(joined)) {
-    hints.add("Run `EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh` or rerun `bash scripts/collect-p0-evidence.sh` to archive `gpu-runtime-preflight.txt`.");
+    hints.add("Run `EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh` for NVIDIA, or `GPU_VENDOR=amd EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh` for AMD, then rerun `bash scripts/collect-p0-evidence.sh` to archive `gpu-runtime-preflight.txt`.");
   }
   if (/NPU runtime preflight/i.test(joined)) {
     hints.add("Run `EXPECTED_NPU_NODES=1 bash scripts/npu-runtime-preflight.sh` or rerun `bash scripts/collect-p0-evidence.sh` to archive `npu-runtime-preflight.txt`.");
@@ -1483,6 +1529,11 @@ if (require.main === module) {
     gpuRuntimeArgIndex >= 0 && process.argv[gpuRuntimeArgIndex + 1]
       ? process.argv[gpuRuntimeArgIndex + 1]
       : process.env.GPU_RUNTIME_DIR;
+  const gpuVendorArgIndex = process.argv.indexOf("--gpu-vendor");
+  const gpuVendor =
+    gpuVendorArgIndex >= 0 && process.argv[gpuVendorArgIndex + 1]
+      ? process.argv[gpuVendorArgIndex + 1]
+      : process.env.GPU_VENDOR;
   const acceptanceReportArgIndex = process.argv.indexOf("--acceptance-report-file");
   const acceptanceReportFile =
     acceptanceReportArgIndex >= 0 && process.argv[acceptanceReportArgIndex + 1]
@@ -1510,10 +1561,10 @@ if (require.main === module) {
     agentInstallEvidenceDirs.push(...process.env.AGENT_INSTALL_EVIDENCE_DIRS.split(path.delimiter).filter(Boolean));
   }
   if (!evidenceDir) {
-    console.error("Usage: node scripts/verify-p0-evidence.cjs <evidence-dir> [--strict-site] [--failure-drill-dir <dir>] [--preflight-dir <dir>...] [--troubleshooting-dir <dir>] [--windows-preflight-dir <dir>] [--install-evidence-dir <dir>] [--agent-install-evidence-dir <dir>...] [--gpu-runtime-dir <dir>] [--acceptance-report-file <file>] [--gap-report <file>]");
+    console.error("Usage: node scripts/verify-p0-evidence.cjs <evidence-dir> [--strict-site] [--failure-drill-dir <dir>] [--preflight-dir <dir>...] [--troubleshooting-dir <dir>] [--windows-preflight-dir <dir>] [--install-evidence-dir <dir>] [--agent-install-evidence-dir <dir>...] [--gpu-runtime-dir <dir>] [--gpu-vendor nvidia|amd] [--acceptance-report-file <file>] [--gap-report <file>]");
     process.exit(2);
   }
-  const result = verifyEvidenceDirectory(evidenceDir, { strictSite, failureDrillDir, preflightDirs, troubleshootingDir, windowsPreflightDir, installEvidenceDir, agentInstallEvidenceDirs, gpuRuntimeDir, acceptanceReportFile });
+  const result = verifyEvidenceDirectory(evidenceDir, { strictSite, failureDrillDir, preflightDirs, troubleshootingDir, windowsPreflightDir, installEvidenceDir, agentInstallEvidenceDirs, gpuRuntimeDir, gpuVendor, acceptanceReportFile });
   printResult(result);
   if (gapReportPath) {
     fs.mkdirSync(path.dirname(gapReportPath), { recursive: true });

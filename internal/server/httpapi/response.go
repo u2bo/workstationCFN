@@ -33,13 +33,17 @@ func WriteError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	code := "INTERNAL_ERROR"
 	message := err.Error()
+	details := map[string]any{}
 	var apiErr HTTPError
 	if errors.As(err, &apiErr) {
 		status = apiErr.Status
 		code = apiErr.Code
 		message = apiErr.Message
+		if apiErr.Details != nil {
+			details = apiErr.Details
+		}
 	}
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(Envelope{Error: &APIError{Code: code, Message: message, Details: map[string]any{}}, RequestID: "req_go"})
+	_ = json.NewEncoder(w).Encode(Envelope{Error: &APIError{Code: code, Message: message, Details: details}, RequestID: "req_go"})
 }

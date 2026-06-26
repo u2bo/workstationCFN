@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	servercompute "workstation-cfn/internal/server/compute"
 )
 
 const DomesticPyPIIndex = "https://pypi.tuna.tsinghua.edu.cn/simple"
@@ -71,6 +73,21 @@ func ServiceDeployDeviceType(params map[string]any) string {
 
 func NeedsGPU(params map[string]any) bool {
 	return stringValue(params["device_type"]) == "gpu" && intValue(firstNonNil(params["gpu_count"], 1)) > 0
+}
+
+func ServiceGPUResourceName(params map[string]any) string {
+	if !NeedsGPU(params) {
+		return ""
+	}
+	name := strings.TrimSpace(stringValue(firstNonNil(
+		params["gpu_runtime_resource_name"],
+		params["runtime_resource_name"],
+		params["resource_name"],
+	)))
+	if name == "" {
+		return servercompute.DefaultGPURuntimeResourceName
+	}
+	return name
 }
 
 func firstNonNil(values ...any) any {

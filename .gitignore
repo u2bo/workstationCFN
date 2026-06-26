@@ -13,6 +13,7 @@ build/
 .cache/
 .gocache/
 .tmp/
+.tmp-go-cache/
 *.exe
 *.test
 

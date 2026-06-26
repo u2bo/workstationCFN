@@ -26,9 +26,23 @@ RERANK_DEPLOYMENT="${RERANK_DEPLOYMENT:-bge-rerank}"
 RERANK_SERVICE="${RERANK_SERVICE:-bge-rerank}"
 EXPECTED_NPU_NODES="${EXPECTED_NPU_NODES:-0}"
 EXPECTED_GPU_NODES="${EXPECTED_GPU_NODES:-1}"
+GPU_VENDOR="${GPU_VENDOR:-nvidia}"
 AGENT_INSTALL_EVIDENCE_DIRS="${AGENT_INSTALL_EVIDENCE_DIRS:-}"
 
 mkdir -p "$EVIDENCE_DIR"
+
+gpu_vendor_normalized="$(printf '%s' "$GPU_VENDOR" | tr '[:upper:]' '[:lower:]')"
+if [[ "$gpu_vendor_normalized" != "amd" && "$gpu_vendor_normalized" != "rocm" ]]; then
+  gpu_vendor_normalized="nvidia"
+fi
+gpu_resource_name="nvidia.com/gpu"
+gpu_smi_evidence_file="nvidia-smi.txt"
+gpu_vendor_label="NVIDIA"
+if [[ "$gpu_vendor_normalized" == "amd" || "$gpu_vendor_normalized" == "rocm" ]]; then
+  gpu_resource_name="amd.com/gpu"
+  gpu_smi_evidence_file="amd-smi.txt or rocm-smi.txt"
+  gpu_vendor_label="AMD"
+fi
 
 pass_count=0
 fail_count=0
@@ -79,6 +93,21 @@ capture_optional() {
   fi
 }
 
+capture_gpu_smi() {
+  if [[ "$gpu_vendor_normalized" == "amd" || "$gpu_vendor_normalized" == "rocm" ]]; then
+    if command -v amd-smi >/dev/null 2>&1; then
+      capture "amd-smi.txt" amd-smi metric --json
+    elif command -v rocm-smi >/dev/null 2>&1; then
+      capture "rocm-smi.txt" rocm-smi --showproductname --showbus --showmeminfo vram --showuse --showtemp --showpower --showuniqueid
+    else
+      record_warn "AMD GPU SMI evidence skipped; missing command: amd-smi or rocm-smi"
+      printf 'missing command: amd-smi or rocm-smi\n' >"$EVIDENCE_DIR/amd-smi.txt"
+    fi
+    return 0
+  fi
+  capture_optional "nvidia-smi.txt" nvidia-smi
+}
+
 capture_optional "healthz.json" curl -fsS "$CONTROL_PLANE_URL/healthz"
 capture_optional "kubectl-nodes-wide.txt" kubectl get nodes -o wide
 capture_optional "kubectl-pods-workstation-system-wide.txt" kubectl get pods -n workstation-system -o wide
@@ -97,10 +126,10 @@ else
   record_warn "service-resource-usage.txt skipped; missing command: kubectl"
   printf 'missing command: kubectl\n' >"$EVIDENCE_DIR/service-resource-usage.txt"
 fi
-capture_optional "nvidia-smi.txt" nvidia-smi
+capture_gpu_smi
 if [[ "$EXPECTED_GPU_NODES" -gt 0 ]]; then
   if [[ -f "scripts/gpu-runtime-preflight.sh" ]]; then
-    capture "gpu-runtime-preflight.txt" env EXPECTED_GPU_NODES="$EXPECTED_GPU_NODES" bash scripts/gpu-runtime-preflight.sh
+    capture "gpu-runtime-preflight.txt" env EXPECTED_GPU_NODES="$EXPECTED_GPU_NODES" GPU_VENDOR="$gpu_vendor_normalized" bash scripts/gpu-runtime-preflight.sh
   else
     record_warn "gpu-runtime-preflight.txt skipped; scripts/gpu-runtime-preflight.sh was not found from current directory"
     printf 'missing script: scripts/gpu-runtime-preflight.sh\n' >"$EVIDENCE_DIR/gpu-runtime-preflight.txt"
@@ -260,7 +289,7 @@ cat >"$EVIDENCE_DIR/p0-acceptance-report.md" <<EOF
 - kubectl-all-pods-wide.txt
 - kubectl-events-workstation-system.txt
 - service-resource-usage.txt
-- nvidia-smi.txt
+- $gpu_smi_evidence_file
 - gpu-runtime-preflight.txt
 - api-nodes.json
 - api-services.json
@@ -294,7 +323,7 @@ cat >"$EVIDENCE_DIR/p0-acceptance-report.md" <<EOF
 - [ ] 主节点 30 分钟内安装完成。
 - [ ] 至少 3 台子节点完成接入。
 - [ ] 至少 3 份 Agent 安装报告显示注册和 k3s worker join 成功，且耗时不超过 600 秒。
-- [ ] 至少 1 台 NVIDIA GPU 节点在 `api-nodes.json` 中展示型号、显存、利用率、温度和驱动版本。
+- [ ] 至少 1 台 $gpu_vendor_label GPU 节点在 `api-nodes.json` 中展示型号、显存、利用率、温度和驱动版本。
 - [ ] 如果设置 `EXPECTED_NPU_NODES>0`，`npu-runtime-preflight.txt` 显示 0 failure，且至少 1 台 NPU 节点在 `api-nodes.json` 中展示型号、内存/显存、利用率和温度。
 - [ ] `api-dashboard-overview.json` 包含 `node_health`、`service_health` 和 `incidents`。
 - [ ] `api-services.json` 包含 Ollama、OpenWebUI、BGE 的运行状态、健康状态、所属节点、镜像和端口。
@@ -303,7 +332,7 @@ cat >"$EVIDENCE_DIR/p0-acceptance-report.md" <<EOF
 - [ ] OpenWebUI 可连接平台内 Ollama 并完成一次模型调用。
 - [ ] Embedding 或 Rerank 至少一个 BGE 服务真实部署并健康通过，且 response 包含有效向量或分数。
 - [ ] Ollama、OpenWebUI、BGE 对应 Deployment rollout 成功，Service 暴露端口正确。
-- [ ] 服务资源占用证据包含 Ollama、OpenWebUI、BGE 的 CPU/内存指标，以及 GPU 服务的 `nvidia.com/gpu` 分配线索。
+- [ ] 服务资源占用证据包含 Ollama、OpenWebUI、BGE 的 CPU/内存指标，以及 GPU 服务的 `$gpu_resource_name` 分配线索。
 - [ ] 已将首页总览、节点列表、服务列表和异常演练控制台截图保存为 `ui-dashboard-overview.png`、`ui-nodes-list.png`、`ui-services-list.png`、`ui-failure-drill.png`。
 - [ ] 节点离线、部署失败、服务异常三类异常可见，且异常演练后的 dashboard overview 证据包含对应 incident。
 

@@ -171,7 +171,7 @@ Agent 不应把上报协议、资源采集、runtime 诊断和系统服务安装
 目录约定：
 
 - `frontend/src/api`：API client、请求/响应类型转换、接口聚合。
-- `frontend/src/pages`：页面级组件，按菜单/业务模块组织。
+- `frontend/src/pages`：页面级组件，必须按菜单/业务域分组；页面、页面测试和页面私有组件就近放置。具体结构见 `docs/superpowers/specs/2026-06-12-frontend-pages-module-structure-design.md`。
 - `frontend/src/components`：跨页面复用组件。
 - `frontend/src/hooks`：复用 hooks。
 - `frontend/src/store`：全局轻状态，例如登录态、布局状态。
@@ -179,6 +179,8 @@ Agent 不应把上报协议、资源采集、runtime 诊断和系统服务安装
 - `frontend/src/utils`：纯函数工具，不放页面业务状态。
 
 新增页面应复用当前控制台风格：左侧固定菜单、右侧内容滚动、直角风格表格、固定操作列、长文本省略和 tooltip。不要新增与现有设计冲突的独立视觉体系。
+
+后续新增页面不得直接放在 `frontend/src/pages` 根目录；无法归类时先更新前端 pages 模块化设计或本规范。
 
 ## 8. 测试规范
 

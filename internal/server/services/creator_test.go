@@ -167,6 +167,62 @@ func TestServiceCreatorCreateResolvesPoolNodeInsideInternalCreator(t *testing.T)
 	}
 }
 
+func TestServiceCreatorAppliesPoolGPUResourceMapping(t *testing.T) {
+	sqlDB := newServiceCreatorPoolMappingDB(t)
+	seedServiceCreatorPoolMapping(t, sqlDB, "pool_amd", `{"gpu_runtime_resource_name":"amd.com/gpu"}`)
+	var captured CreateServiceDeploymentRequest
+	creator := NewServiceCreator(ServiceCreatorConfig{
+		DB: sqlDB,
+		Normalize: func(_ context.Context, _ DeployRequestInput) (DeployRequestInput, error) {
+			return DeployRequestInput{
+				TemplateID:     "tpl_ollama",
+				PoolID:         "pool_amd",
+				SchedulingMode: "pool",
+				Parameters: map[string]any{
+					"device_type": "gpu",
+					"gpu_count":   1,
+				},
+			}, nil
+		},
+		Validate: func(_ context.Context, _ DeployRequestInput) (map[string]any, error) {
+			return map[string]any{"valid": true}, nil
+		},
+		LoadTemplate: func(_ context.Context, _ string) (ServiceCreateTemplate, error) {
+			return ServiceCreateTemplate{
+				ID:           "tpl_ollama",
+				Type:         "ollama",
+				DefaultImage: "ollama:latest",
+				DefaultValues: map[string]any{
+					"name": "ollama-amd",
+				},
+			}, nil
+		},
+		SelectPoolPlan: func(_ context.Context, _ string, params map[string]any) (ServicePoolPlan, error) {
+			if params["gpu_runtime_resource_name"] != "amd.com/gpu" {
+				t.Fatalf("pool GPU mapping should be visible to pool selection params: %+v", params)
+			}
+			return ServicePoolPlan{SelectedNodeID: "node_amd"}, nil
+		},
+		LoadNode: func(_ context.Context, nodeID string) (ServiceCreateNode, error) {
+			return ServiceCreateNode{ID: nodeID, IP: "10.0.0.9"}, nil
+		},
+		CreateDeployment: func(_ context.Context, req CreateServiceDeploymentRequest) error {
+			captured = req
+			return nil
+		},
+		Now:   func(_ context.Context) int64 { return 1710000000123 },
+		NewID: func(prefix string) string { return prefix + "_amd" },
+	})
+
+	_, err := creator.Create(context.Background(), DeployRequestInput{}, "user_admin")
+	if err != nil {
+		t.Fatalf("create service plan: %v", err)
+	}
+	if captured.Parameters["gpu_runtime_resource_name"] != "amd.com/gpu" {
+		t.Fatalf("deployment parameters missing AMD GPU resource mapping: %+v", captured.Parameters)
+	}
+}
+
 func TestServiceCreatorCreateReturnsPoolAdmissionReason(t *testing.T) {
 	creator := NewServiceCreator(ServiceCreatorConfig{
 		Normalize: func(_ context.Context, _ DeployRequestInput) (DeployRequestInput, error) {
@@ -196,6 +252,56 @@ func TestServiceCreatorCreateReturnsPoolAdmissionReason(t *testing.T) {
 	}
 	if apiErr.Status != 409 || apiErr.Code != servercompute.PoolAdmissionInMaintenance || apiErr.Message != "compute pool is in maintenance" {
 		t.Fatalf("unexpected pool admission error: %+v", apiErr)
+	}
+}
+
+func newServiceCreatorPoolMappingDB(t *testing.T) *sql.DB {
+	t.Helper()
+	sqlDB, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	stmts := []string{
+		`CREATE TABLE compute_pools (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			pool_type TEXT NOT NULL DEFAULT 'mixed',
+			status TEXT NOT NULL DEFAULT 'active',
+			max_active_tasks INTEGER,
+			labels_json TEXT NOT NULL DEFAULT '{}',
+			schedulable INTEGER NOT NULL DEFAULT 1,
+			maintenance_enabled INTEGER NOT NULL DEFAULT 0,
+			maintenance_starts_at TEXT,
+			maintenance_ends_at TEXT,
+			allowed_task_types_json TEXT NOT NULL DEFAULT '[]',
+			default_queue_id TEXT,
+			admission_rules_json TEXT NOT NULL DEFAULT '{}',
+			resource_mapping_json TEXT NOT NULL DEFAULT '{}',
+			created_by TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE compute_pool_nodes (
+			pool_id TEXT NOT NULL,
+			node_id TEXT NOT NULL UNIQUE,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (pool_id, node_id)
+		)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatalf("create service creator pool mapping table: %v", err)
+		}
+	}
+	return sqlDB
+}
+
+func seedServiceCreatorPoolMapping(t *testing.T, sqlDB *sql.DB, poolID, mappingJSON string) {
+	t.Helper()
+	if _, err := sqlDB.Exec(`INSERT INTO compute_pools (id, name, status, resource_mapping_json, created_at, updated_at) VALUES (?, ?, 'active', ?, 1000, 1000)`, poolID, poolID, mappingJSON); err != nil {
+		t.Fatalf("seed service creator pool mapping: %v", err)
 	}
 }
 

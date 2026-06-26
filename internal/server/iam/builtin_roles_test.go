@@ -112,6 +112,32 @@ func TestBuiltinRolesExposeBackupPermissions(t *testing.T) {
 	}
 }
 
+func TestBuiltinRolesExposeIdentityProviderPermissions(t *testing.T) {
+	catalog := PermissionCatalog()
+	for _, permission := range []string{
+		PermissionIdentityProviderView,
+		PermissionIdentityProviderManage,
+		PermissionIdentityProviderTest,
+	} {
+		if !stringSliceContains(catalog, permission) {
+			t.Fatalf("catalog missing %s", permission)
+		}
+	}
+	roles := BuiltinRoles()
+	permissionsByRole := map[string][]string{}
+	for _, role := range roles {
+		permissionsByRole[role.Code] = role.Permissions
+	}
+	if !stringSliceContains(permissionsByRole["admin"], PermissionIdentityProviderManage) {
+		t.Fatalf("admin should manage identity providers")
+	}
+	if stringSliceContains(permissionsByRole["operator"], PermissionIdentityProviderView) ||
+		stringSliceContains(permissionsByRole["operator"], PermissionIdentityProviderManage) ||
+		stringSliceContains(permissionsByRole["viewer"], PermissionIdentityProviderView) {
+		t.Fatalf("operator/viewer should not get identity provider permissions by default")
+	}
+}
+
 func stringSliceContains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

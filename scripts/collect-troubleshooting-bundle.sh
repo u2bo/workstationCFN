@@ -5,6 +5,7 @@ CONTROL_PLANE_URL="${CONTROL_PLANE_URL:-http://localhost:63382}"
 TROUBLESHOOTING_DIR="${TROUBLESHOOTING_DIR:-exports/troubleshooting-bundle-$(date +%Y%m%d-%H%M%S)}"
 WORKSTATION_TOKEN="${WORKSTATION_TOKEN:-}"
 WORKSTATION_NAMESPACE="${WORKSTATION_NAMESPACE:-workstation-system}"
+GPU_VENDOR="${GPU_VENDOR:-nvidia}"
 
 mkdir -p "$TROUBLESHOOTING_DIR"
 
@@ -120,6 +121,14 @@ else
 fi
 
 capture_optional "nvidia-smi.txt" nvidia-smi
+if command -v amd-smi >/dev/null 2>&1; then
+  capture "amd-smi.txt" amd-smi metric --json
+elif command -v rocm-smi >/dev/null 2>&1; then
+  capture "rocm-smi.txt" rocm-smi --showproductname --showbus --showmeminfo vram --showuse --showtemp --showpower --showuniqueid
+elif [[ "${GPU_VENDOR,,}" == "amd" || "${GPU_VENDOR,,}" == "rocm" ]]; then
+  record_warn "AMD GPU SMI evidence skipped; missing command: amd-smi or rocm-smi"
+  printf 'missing command: amd-smi or rocm-smi\n' >"$TROUBLESHOOTING_DIR/amd-smi.txt"
+fi
 if command -v npu-smi >/dev/null 2>&1; then
   capture "npu-smi.txt" npu-smi info
 else
@@ -166,6 +175,7 @@ cat >"$TROUBLESHOOTING_DIR/troubleshooting-report.md" <<EOF
 - kubectl-describe-nodes.txt
 - kubectl-events-all.txt
 - nvidia-smi.txt
+- amd-smi.txt / rocm-smi.txt
 - npu-smi.txt
 - api-dashboard-overview.json
 - api-nodes.json

@@ -15,6 +15,8 @@ type Config struct {
 	DryRun          bool
 	DeployAsync     bool
 	DirectorySecret string
+	IdentitySecret  string
+	PublicBaseURL   string
 }
 
 func ConfigFromEnv() Config {
@@ -26,6 +28,8 @@ func ConfigFromEnv() Config {
 		DryRun:          envBool("WORKSTATION_DRY_RUN"),
 		DeployAsync:     !envBool("WORKSTATION_SYNC_DEPLOY"),
 		DirectorySecret: servershared.Getenv("WORKSTATION_DIRECTORY_SECRET", ""),
+		IdentitySecret:  servershared.Getenv("WORKSTATION_IDP_SECRET", ""),
+		PublicBaseURL:   servershared.Getenv("WORKSTATION_PUBLIC_BASE_URL", ""),
 	}
 }
 

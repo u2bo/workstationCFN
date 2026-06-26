@@ -91,6 +91,123 @@ func TestParseNvidiaSmiOmitsUnsupportedOptionalEnergyFields(t *testing.T) {
 	}
 }
 
+func TestParseAmdSmiJSONIncludesRuntimeResourceName(t *testing.T) {
+	raw := `{
+  "gpu_data": [
+    {
+      "gpu": 0,
+      "asic": {"market_name": "AMD Instinct MI300A"},
+      "bus": {"bdf": "0000:01:00.0"},
+      "vram": {"size": "96432 MB", "used": "2048 MB"},
+      "driver": {"name": "amdgpu", "version": "6.14.4"},
+      "metric": {"gfx_activity": "35 %", "temperature_edge": "61 C", "average_socket_power": "180 W"},
+      "uuid": "GPU-DEMO-AMD-0",
+      "rocm_version": "7.2.1"
+    }
+  ]
+}`
+	items := parseAmdSmiJSON(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one AMD GPU, got %+v", items)
+	}
+	item := items[0]
+	if item["type"] != "gpu" || item["vendor"] != "AMD" || item["runtime_resource_name"] != "amd.com/gpu" {
+		t.Fatalf("unexpected AMD identity: %+v", item)
+	}
+	if item["model"] != "AMD Instinct MI300A" || item["pci_bus_id"] != "0000:01:00.0" || item["uuid"] != "GPU-DEMO-AMD-0" {
+		t.Fatalf("unexpected AMD metadata: %+v", item)
+	}
+	if item["memory_total_bytes"].(float64) != 96432*1024*1024 || item["memory_used_bytes"].(float64) != 2048*1024*1024 {
+		t.Fatalf("unexpected AMD memory: %+v", item)
+	}
+	if item["utilization_percent"].(float64) != 35 || item["temperature_celsius"].(float64) != 61 || item["power_watts"].(float64) != 180 {
+		t.Fatalf("unexpected AMD metrics: %+v", item)
+	}
+	if item["driver_version"] != "amdgpu 6.14.4" || item["runtime_version"] != "ROCm 7.2.1" {
+		t.Fatalf("unexpected AMD versions: %+v", item)
+	}
+}
+
+func TestParseAmdSmiJSONIncludesTopologyAndEnergyParityFields(t *testing.T) {
+	raw := `{
+  "gpu_data": [
+    {
+      "gpu": 1,
+      "asic": {"market_name": "AMD Instinct MI300X"},
+      "bus": {"bdf": "00000000:65:00.0"},
+      "vram": {"size": "192 GB", "used": "48 GB"},
+      "driver": {"name": "amdgpu", "version": "6.14.4"},
+      "metric": {
+        "gfx_activity": "80 %",
+        "temperature_edge": "67 C",
+        "average_socket_power": "520 W",
+        "fan_speed_percent": "41 %",
+        "power_limit": "750 W"
+      },
+      "uuid": "GPU-DEMO-AMD-1",
+      "rocm_version": "7.2.1"
+    }
+  ]
+}`
+	items := parseAmdSmiJSON(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one AMD GPU, got %+v", items)
+	}
+	item := items[0]
+	if item["pci_bus_id"] != "00000000:65:00.0" {
+		t.Fatalf("AMD topology field missing: %+v", item)
+	}
+	if item["fan_speed_percent"].(float64) != 41 || item["power_limit_watts"].(float64) != 750 {
+		t.Fatalf("AMD optional energy fields should match NVIDIA parity fields: %+v", item)
+	}
+}
+
+func TestParseRocmSmiTextIncludesAmdGpuMetrics(t *testing.T) {
+	raw := `
+GPU[0]          : Card series:          AMD Instinct MI210
+GPU[0]          : GPU ID:               0x740f
+GPU[0]          : Unique ID:            0x123456789abcdef0
+GPU[0]          : PCI Bus:              0000:65:00.0
+GPU[0]          : VRAM Total Memory (B): 68719476736
+GPU[0]          : VRAM Total Used Memory (B): 2147483648
+GPU[0]          : GPU use (%):          42
+GPU[0]          : Temperature (Sensor edge) (C): 58.0
+GPU[0]          : Average Graphics Package Power (W): 165.0
+`
+	items := parseRocmSmiText(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one ROCm GPU, got %+v", items)
+	}
+	item := items[0]
+	if item["vendor"] != "AMD" || item["model"] != "AMD Instinct MI210" || item["runtime_resource_name"] != "amd.com/gpu" {
+		t.Fatalf("unexpected ROCm GPU identity: %+v", item)
+	}
+	if item["memory_total_bytes"].(float64) != 68719476736 || item["memory_used_bytes"].(float64) != 2147483648 {
+		t.Fatalf("unexpected ROCm memory: %+v", item)
+	}
+	if item["utilization_percent"].(float64) != 42 || item["temperature_celsius"].(float64) != 58 || item["power_watts"].(float64) != 165 {
+		t.Fatalf("unexpected ROCm metrics: %+v", item)
+	}
+}
+
+func TestParseRocmSmiTextIncludesOptionalEnergyParityFields(t *testing.T) {
+	raw := `
+GPU[0]          : Card series:          AMD Instinct MI250
+GPU[0]          : Unique ID:            0xabcdef
+GPU[0]          : PCI Bus:              0000:66:00.0
+GPU[0]          : Fan Speed (%):        52
+GPU[0]          : Power Cap (W):        560.0
+`
+	items := parseRocmSmiText(raw)
+	if len(items) != 1 {
+		t.Fatalf("expected one ROCm GPU, got %+v", items)
+	}
+	item := items[0]
+	if item["fan_speed_percent"].(float64) != 52 || item["power_limit_watts"].(float64) != 560 {
+		t.Fatalf("ROCm optional energy fields should match NVIDIA parity fields: %+v", item)
+	}
+}
+
 func TestParseLscpuJSONBuildsNUMANodes(t *testing.T) {
 	raw := `{"lscpu":[{"field":"NUMA node(s):","data":"2"},{"field":"NUMA node0 CPU(s):","data":"0-15"},{"field":"NUMA node1 CPU(s):","data":"16-31"}]}`
 	got := parseLscpuJSON(raw)
@@ -110,6 +227,35 @@ func TestParseLspciDeviceIncludesPCIBusAndNUMA(t *testing.T) {
 	}
 	if got[0].PCIBusID != "00000000:65:00.0" || got[0].NUMANode == nil || *got[0].NUMANode != 1 || got[1].Class != "Ethernet controller" {
 		t.Fatalf("unexpected PCIe devices: %+v", got)
+	}
+}
+
+func TestBuildTopologyDeviceLinksIncludesAmdGpuOnSameNUMA(t *testing.T) {
+	numaNode := int64(1)
+	got := buildTopologyDeviceLinks(
+		[]map[string]any{{
+			"vendor":     "AMD",
+			"uuid":       "GPU-AMD-0",
+			"pci_bus_id": "00000000:65:00.0",
+		}},
+		[]NetworkInterfaceSample{{
+			Name:     "ens2f0",
+			PCIBusID: "00000000:b1:00.0",
+			NUMANode: &numaNode,
+		}},
+		[]PCIeDeviceInfo{{
+			PCIBusID: "00000000:65:00.0",
+			Class:    "Display controller",
+			Vendor:   "Advanced Micro Devices, Inc.",
+			NUMANode: &numaNode,
+		}},
+	)
+	if len(got) != 1 {
+		t.Fatalf("expected AMD GPU/NIC same NUMA link, got %+v", got)
+	}
+	link := got[0]
+	if link.SourceID != "GPU-AMD-0" || link.TargetID != "00000000:b1:00.0" || link.RelationType != "same_numa_node" {
+		t.Fatalf("unexpected AMD topology link: %+v", link)
 	}
 }
 

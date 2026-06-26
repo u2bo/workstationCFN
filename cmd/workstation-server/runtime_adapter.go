@@ -19,6 +19,8 @@ func newRuntimeAdapter(config serverapp.Config) (serverapp.Runtime, error) {
 		DryRun:          config.DryRun,
 		DeployAsync:     config.DeployAsync,
 		DirectorySecret: config.DirectorySecret,
+		IdentitySecret:  config.IdentitySecret,
+		PublicBaseURL:   config.PublicBaseURL,
 	})
 	if err != nil {
 		return nil, err

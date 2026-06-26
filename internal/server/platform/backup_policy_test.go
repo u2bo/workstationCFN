@@ -485,6 +485,20 @@ func TestBackupHandlersPatchBackupPolicyRejectsInvalidPayload(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "backup policy validation failed") {
 		t.Fatalf("expected explicit validation error, body=%s", rec.Body.String())
 	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode validation response: %v", err)
+	}
+	errBody := body["error"].(map[string]any)
+	details := errBody["details"].(map[string]any)
+	fields := details["fields"].([]any)
+	if len(fields) == 0 {
+		t.Fatalf("expected validation response to include field errors, body=%s", rec.Body.String())
+	}
+	first := fields[0].(map[string]any)
+	if first["field"] != "schedule_time" {
+		t.Fatalf("expected schedule_time field error, got %+v", fields)
+	}
 }
 
 type backupSchedulerPolicyTestEnv struct {

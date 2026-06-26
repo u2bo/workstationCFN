@@ -309,6 +309,84 @@ function writeCompleteEvidence(dir) {
   );
 }
 
+function writeAmdCompleteEvidence(dir) {
+  writeCompleteEvidence(dir);
+  write(path.join(dir, "kubectl-describe-nodes.txt"), "Capacity:\n  amd.com/gpu: 1\n");
+  fs.rmSync(path.join(dir, "nvidia-smi.txt"), { force: true });
+  write(path.join(dir, "amd-smi.txt"), "GPU: 0\nASIC: AMD Instinct MI300X\nROCm version: 7.2.1\n");
+  write(
+    path.join(dir, "api-nodes.json"),
+    JSON.stringify({
+      data: [{
+        id: "node_gpu_01",
+        name: "gpu-01",
+        node_type: "gpu",
+        status: "online",
+        accelerator_summary: { type: "gpu", count: 1, models: ["AMD Instinct MI300X"] },
+        resource_summary: { accelerator_usage_percent: 68 },
+        accelerators: [{
+          type: "gpu",
+          vendor: "AMD",
+          model: "AMD Instinct MI300X",
+          memory_total_bytes: 192000,
+          memory_used_bytes: 48000,
+          utilization_percent: 68,
+          temperature_celsius: 72,
+          driver_version: "amdgpu 6.14.4",
+          runtime_version: "ROCm 7.2.1",
+          runtime_resource_name: "amd.com/gpu",
+        }],
+      }],
+    }),
+  );
+  write(
+    path.join(dir, "gpu-runtime-preflight.txt"),
+    [
+      "[PASS] amd-smi metric --json is available",
+      "[PASS] kubectl can access k3s nodes",
+      "[PASS] k3s node capacity exposes amd.com/gpu",
+      "[PASS] AMD device-plugin pod is visible",
+      "AMD GPU runtime preflight completed with 0 failure(s), 0 warning(s).",
+    ].join("\n"),
+  );
+  write(
+    path.join(dir, "service-resource-usage.txt"),
+    [
+      "NAME CPU(cores) MEMORY(bytes)",
+      "ollama-7f9d 620m 3Gi",
+      "openwebui-5c8d 40m 512Mi",
+      "bge-embedding-6d88 220m 2Gi",
+      "Resources:",
+      "  limits:",
+      "    amd.com/gpu: 1",
+    ].join("\n"),
+  );
+  write(
+    path.join(dir, "p0-acceptance-report.md"),
+    [
+      "# WorkstationCFN P0 site acceptance report",
+      "",
+      "## Go / No-Go",
+      "",
+      "- [x] Control plane install completed within 30 minutes with install-report evidence.",
+      "- [x] Agent install evidence covers 3 child nodes.",
+      "- [x] GPU runtime passed with gpu-runtime-preflight and amd.com/gpu evidence.",
+      "- [x] api-dashboard-overview includes node_health, service_health, and incidents.",
+      "- [x] api-services includes Ollama, OpenWebUI, and BGE service list API data.",
+      "- [x] Ollama deployment rollout and API evidence passed.",
+      "- [x] OpenWebUI model call uses OLLAMA_BASE_URL svc.cluster.local evidence.",
+      "- [x] BGE Embedding response or Rerank response contains vector or score evidence.",
+      "- [x] service-resource-usage includes CPU, memory, and amd.com/gpu allocation evidence.",
+      "- [x] UI screenshots include ui-dashboard-overview, ui-nodes-list, ui-services-list, and ui-failure-drill.",
+      "- [x] Failure drill covers node offline, deployment failure, and health failure.",
+      "",
+      "Go/No-Go: Go",
+      "Signed by: QA Lead",
+      "Date: 2026-06-11",
+    ].join("\n"),
+  );
+}
+
 test("P0 evidence verifier accepts a complete 1 master plus 3 nodes evidence bundle", () => {
   const dir = makeDir("complete");
   writeCompleteEvidence(dir);
@@ -317,6 +395,29 @@ test("P0 evidence verifier accepts a complete 1 master plus 3 nodes evidence bun
 
   assert.equal(result.ok, true);
   assert.equal(result.failures.length, 0);
+});
+
+test("P0 strict site verifier accepts AMD GPU evidence with ROCm runtime resource", () => {
+  const evidenceDir = makeDir("complete-amd");
+  const installEvidenceDir = makeDir("complete-amd-install");
+  const troubleshootingDir = makeDir("complete-amd-troubleshooting");
+  writeAmdCompleteEvidence(evidenceDir);
+  writeControlPlaneInstallEvidence(installEvidenceDir);
+  writeTroubleshootingEvidence(troubleshootingDir);
+
+  const result = verifyEvidenceDirectory(evidenceDir, {
+    expectedNodes: 4,
+    expectedGpuNodes: 1,
+    gpuVendor: "amd",
+    strictSite: true,
+    installEvidenceDir,
+    troubleshootingDir,
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.failures.length, 0);
+  assert.match(result.checks.join("\n"), /found AMD GPU capacity 1/);
+  assert.match(result.checks.join("\n"), /GPU runtime preflight evidence has zero failures/);
 });
 
 test("P0 evidence verifier rejects missing 1 master plus 3 nodes and model-call evidence", () => {

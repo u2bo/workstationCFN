@@ -390,6 +390,74 @@ type DiscoveryScanJob struct {
 	CancelRequestedAt sql.NullInt64  `db:"cancel_requested_at" json:"cancel_requested_at"`
 }
 
+type IdentityLoginExchange struct {
+	ID              string `db:"id" json:"id"`
+	CodeHash        string `db:"code_hash" json:"code_hash"`
+	UserID          string `db:"user_id" json:"user_id"`
+	ProviderID      string `db:"provider_id" json:"provider_id"`
+	ExternalSubject string `db:"external_subject" json:"external_subject"`
+	ExpiresAt       int64  `db:"expires_at" json:"expires_at"`
+	ConsumedAt      int64  `db:"consumed_at" json:"consumed_at"`
+	ClientIp        string `db:"client_ip" json:"client_ip"`
+	UserAgent       string `db:"user_agent" json:"user_agent"`
+	CreatedAt       int64  `db:"created_at" json:"created_at"`
+}
+
+type IdentityLoginTransaction struct {
+	ID                 string `db:"id" json:"id"`
+	ProviderID         string `db:"provider_id" json:"provider_id"`
+	StateHash          string `db:"state_hash" json:"state_hash"`
+	NonceHash          string `db:"nonce_hash" json:"nonce_hash"`
+	PkceVerifierSecret string `db:"pkce_verifier_secret" json:"pkce_verifier_secret"`
+	RedirectAfterLogin string `db:"redirect_after_login" json:"redirect_after_login"`
+	ExpiresAt          int64  `db:"expires_at" json:"expires_at"`
+	ConsumedAt         int64  `db:"consumed_at" json:"consumed_at"`
+	ClientIp           string `db:"client_ip" json:"client_ip"`
+	UserAgent          string `db:"user_agent" json:"user_agent"`
+	CreatedAt          int64  `db:"created_at" json:"created_at"`
+}
+
+type IdentityProvider struct {
+	ID              string `db:"id" json:"id"`
+	Name            string `db:"name" json:"name"`
+	ProviderType    string `db:"provider_type" json:"provider_type"`
+	Enabled         int64  `db:"enabled" json:"enabled"`
+	LoginLabel      string `db:"login_label" json:"login_label"`
+	DefaultLogin    int64  `db:"default_login" json:"default_login"`
+	DefaultRoleID   string `db:"default_role_id" json:"default_role_id"`
+	ConfigJson      string `db:"config_json" json:"config_json"`
+	SecretRef       string `db:"secret_ref" json:"secret_ref"`
+	LastTestStatus  string `db:"last_test_status" json:"last_test_status"`
+	LastTestMessage string `db:"last_test_message" json:"last_test_message"`
+	LastTestAt      int64  `db:"last_test_at" json:"last_test_at"`
+	CreatedAt       int64  `db:"created_at" json:"created_at"`
+	UpdatedAt       int64  `db:"updated_at" json:"updated_at"`
+	UpdatedBy       string `db:"updated_by" json:"updated_by"`
+}
+
+type IdentityProviderMapping struct {
+	ID          string `db:"id" json:"id"`
+	ProviderID  string `db:"provider_id" json:"provider_id"`
+	MappingType string `db:"mapping_type" json:"mapping_type"`
+	SourceKey   string `db:"source_key" json:"source_key"`
+	MatchType   string `db:"match_type" json:"match_type"`
+	MatchValue  string `db:"match_value" json:"match_value"`
+	RoleID      string `db:"role_id" json:"role_id"`
+	Priority    int64  `db:"priority" json:"priority"`
+	Enabled     int64  `db:"enabled" json:"enabled"`
+	CreatedAt   int64  `db:"created_at" json:"created_at"`
+	UpdatedAt   int64  `db:"updated_at" json:"updated_at"`
+}
+
+type IdentityProviderSecret struct {
+	ID         string `db:"id" json:"id"`
+	ProviderID string `db:"provider_id" json:"provider_id"`
+	SecretType string `db:"secret_type" json:"secret_type"`
+	Ciphertext string `db:"ciphertext" json:"ciphertext"`
+	CreatedAt  int64  `db:"created_at" json:"created_at"`
+	UpdatedAt  int64  `db:"updated_at" json:"updated_at"`
+}
+
 type Node struct {
 	ID              string         `db:"id" json:"id"`
 	Name            string         `db:"name" json:"name"`

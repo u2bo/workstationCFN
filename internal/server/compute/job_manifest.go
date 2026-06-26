@@ -22,6 +22,7 @@ func RenderJobManifest(ctx JobManifestContext) string {
 	cpu := TaskCPU(ctx.Spec.ResourceRequest)
 	memory := TaskMemory(ctx.Spec.ResourceRequest)
 	gpuCount := TaskGPUCount(ctx.Spec.ResourceRequest)
+	gpuResourceName := TaskGPUResourceName(ctx.Spec.ResourceRequest)
 	var builder strings.Builder
 	builder.WriteString(fmt.Sprintf(`apiVersion: v1
 kind: Namespace
@@ -75,7 +76,7 @@ spec:
 	builder.WriteString(fmt.Sprintf("            cpu: %s\n", strconv.Quote(cpu)))
 	builder.WriteString(fmt.Sprintf("            memory: %s\n", yamlScalar(memory)))
 	if gpuCount > 0 {
-		builder.WriteString(fmt.Sprintf("            nvidia.com/gpu: %d\n", gpuCount))
+		builder.WriteString(fmt.Sprintf("            %s: %d\n", gpuResourceName, gpuCount))
 	}
 	volumes := TaskVolumes(ctx.Spec.Parameters)
 	if len(volumes) > 0 {

@@ -24,6 +24,7 @@ sql:
       - "migrations/0020_operation_audit.sql"
       - "migrations/0021_backup_restore.sql"
       - "migrations/0022_directory_ldap.sql"
+      - "migrations/0023_identity_providers.sql"
     queries:
       - "internal/db/queries"
     gen:

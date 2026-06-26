@@ -51,6 +51,32 @@ func TestBuildPoolResourceModelAggregatesCPUAndAccelerators(t *testing.T) {
 	}
 }
 
+func TestBuildPoolResourceModelDefaultsAmdRuntimeResourceName(t *testing.T) {
+	model := BuildPoolResourceModel([]PoolResourceModelNode{{
+		ID:          "node_amd",
+		Online:      true,
+		Schedulable: true,
+		Accelerators: []PoolResourceAccelerator{{
+			Type:        "gpu",
+			Vendor:      "AMD",
+			Model:       "AMD Instinct MI210",
+			Count:       2,
+			MemoryBytes: 128 << 30,
+			Source:      "agent",
+		}},
+	}})
+
+	if model.GPUCount != 2 || model.GPUMemoryBytes != 128<<30 {
+		t.Fatalf("AMD GPU capacity not aggregated: %+v", model)
+	}
+	if model.RuntimeResources["amd.com/gpu"] != int64(2) {
+		t.Fatalf("AMD runtime resource not aggregated: %+v", model.RuntimeResources)
+	}
+	if len(model.Accelerators) != 1 || model.Accelerators[0].RuntimeResourceName != "amd.com/gpu" {
+		t.Fatalf("AMD accelerator runtime resource not normalized: %+v", model.Accelerators)
+	}
+}
+
 func TestBuildPoolResourceModelAggregatesTopologyReadiness(t *testing.T) {
 	model := BuildPoolResourceModel([]PoolResourceModelNode{
 		{

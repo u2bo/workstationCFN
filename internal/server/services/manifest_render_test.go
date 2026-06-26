@@ -72,3 +72,28 @@ func TestRenderManifestIncludesGPUResourceLimitAndTemplateHealthPath(t *testing.
 		}
 	}
 }
+
+func TestRenderManifestUsesExplicitGPURuntimeResourceName(t *testing.T) {
+	manifest := RenderManifest(ManifestContext{
+		Service: ManifestService{
+			TemplateType: "ollama",
+			Image:        "rocm/ollama:latest",
+			Ports:        []map[string]any{{"container": float64(11434), "host": float64(30034)}},
+			Parameters: map[string]any{
+				"device_type":               "gpu",
+				"gpu_count":                 float64(2),
+				"gpu_runtime_resource_name": "amd.com/gpu",
+			},
+			Namespace:    "workstation-system",
+			WorkloadName: "ollama-amd",
+			ServiceName:  "ollama-amd-svc",
+		},
+		Node: ManifestNode{Hostname: "amd-worker-01"},
+	})
+	if !strings.Contains(manifest, "amd.com/gpu: 2") {
+		t.Fatalf("manifest missing AMD GPU resource:\n%s", manifest)
+	}
+	if strings.Contains(manifest, "nvidia.com/gpu") {
+		t.Fatalf("manifest should not include NVIDIA GPU resource when AMD is requested:\n%s", manifest)
+	}
+}

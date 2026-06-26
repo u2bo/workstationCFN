@@ -68,6 +68,16 @@ test("operation audit migration declares audit schema", () => {
 }
 );
 
+test("identity provider phase 1 schema and sqlc queries live in final Go-oriented paths", () => {
+  assert.equal(fs.existsSync(path.join(root, "migrations", "0023_identity_providers.sql")), true);
+  assert.equal(fs.existsSync(path.join(root, "internal", "db", "queries", "identity.sql")), true);
+  assert.equal(fs.existsSync(path.join(root, "internal", "server", "identity")), true);
+
+  const sqlc = read("sqlc.yaml");
+  assert.match(sqlc, /0023_identity_providers\.sql/);
+  assert.match(sqlc, /internal\/db\/queries/);
+});
+
 test("release packaging copies final frontend build and root migrations", () => {
   const source = read("scripts/package-release.ps1");
   assert.match(source, /frontend\\build|frontend\/build/);

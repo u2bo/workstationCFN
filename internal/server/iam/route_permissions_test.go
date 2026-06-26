@@ -164,6 +164,33 @@ func TestDirectoryPermission(t *testing.T) {
 	}
 }
 
+func TestIdentityProviderPermission(t *testing.T) {
+	cases := []struct {
+		name   string
+		path   string
+		method string
+		want   string
+	}{
+		{name: "list providers", path: "/api/v1/identity-providers", method: http.MethodGet, want: PermissionIdentityProviderView},
+		{name: "create provider", path: "/api/v1/identity-providers", method: http.MethodPost, want: PermissionIdentityProviderManage},
+		{name: "provider detail", path: "/api/v1/identity-providers/idp-1", method: http.MethodGet, want: PermissionIdentityProviderView},
+		{name: "update provider", path: "/api/v1/identity-providers/idp-1", method: http.MethodPatch, want: PermissionIdentityProviderManage},
+		{name: "delete provider", path: "/api/v1/identity-providers/idp-1", method: http.MethodDelete, want: PermissionIdentityProviderManage},
+		{name: "test connection", path: "/api/v1/identity-providers/idp-1/test-connection", method: http.MethodPost, want: PermissionIdentityProviderTest},
+		{name: "list mappings", path: "/api/v1/identity-providers/idp-1/mappings", method: http.MethodGet, want: PermissionIdentityProviderView},
+		{name: "create mapping", path: "/api/v1/identity-providers/idp-1/mappings", method: http.MethodPost, want: PermissionIdentityProviderManage},
+		{name: "update mapping", path: "/api/v1/identity-providers/idp-1/mappings/map-1", method: http.MethodPatch, want: PermissionIdentityProviderManage},
+		{name: "delete mapping", path: "/api/v1/identity-providers/idp-1/mappings/map-1", method: http.MethodDelete, want: PermissionIdentityProviderManage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IdentityProviderPermission(tc.path, tc.method); got != tc.want {
+				t.Fatalf("permission = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlatformServerPermission(t *testing.T) {
 	cases := []struct {
 		name   string

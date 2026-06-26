@@ -65,7 +65,7 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 编排底座 | k3s 轻量 Kubernetes | 已实现基础集成，待现场验证 |
 | 节点 Agent | Go 单二进制 Agent | 已实现 |
 | 节点系统 | Linux 优先，Windows 基础接入 | 已实现基础能力 |
-| 加速器 | NVIDIA GPU 优先，Huawei Ascend NPU 试点 | 已实现采集/预检路径，待硬件验证 |
+| 加速器 | NVIDIA GPU 优先，AMD ROCm GPU 独立 Phase 支持，Huawei Ascend NPU 试点 | NVIDIA/Ascend 已实现采集/预检路径；AMD 已补 Agent 采集、PCIe/NUMA 拓扑链路、资源映射、预检脚本和 P0 证据门禁，待真实 ROCm worker 验证 |
 | 服务模板 | Ollama、OpenWebUI、BGE-M3 Embedding、BGE Reranker v2 M3 | 已实现 |
 | 网络 | 同局域网或可互通网络 | 待现场验证 |
 | 权限 | 单管理员/简单 session | 已实现 |
@@ -105,8 +105,10 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 心跳保活 | 后端可判断在线/离线 | 已实现 | Go 测试覆盖 |
 | CPU/内存/磁盘 | 节点详情展示基础资源 | 已实现 | Agent/API/UI 已实现 |
 | NVIDIA GPU 采集 | 型号、显存、利用率、温度、驱动 | 待现场验证 | 依赖真实 `nvidia-smi` |
+| AMD GPU 采集 | 型号、显存、利用率、温度、功耗、功耗上限、风扇、驱动/ROCm runtime、PCIe bus、`amd.com/gpu` 映射 | 待现场验证 | Linux 优先，依赖真实 `amd-smi` 或 `rocm-smi`；Windows 仅基础采集展示 |
+| AMD/NVIDIA 拓扑链路 | GPU `pci_bus_id` 可参与 PCIe/NUMA 解析，生成 GPU/NIC 同 NUMA 链路 | 已实现，待现场验证 | 复用统一 `Accelerators()` + `buildTopologyDeviceLinks`；不包含 NVLink 或厂商专用拓扑矩阵 |
 | NPU 采集 | 至少支持一类 NPU 指标 | 待现场验证 | Huawei Ascend 路径已准备 |
-| Docker/runtime 诊断 | Docker、kubectl、nvidia-smi/npu-smi 状态可见 | 已实现基础能力 | 待现场校准 |
+| Docker/runtime 诊断 | Docker、kubectl、nvidia-smi/amd-smi/rocm-smi/npu-smi 状态可见 | 已实现基础能力 | AMD 可通过 `GPU_VENDOR=amd scripts/gpu-runtime-preflight.sh` 或 `scripts/amd-gpu-runtime-preflight.sh` 预检 |
 | 节点标签 | 可编辑和保存标签 | 已实现 | API/UI 已实现 |
 
 ### 3.3 推理服务部署
@@ -121,7 +123,7 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | OpenWebUI 内置 Ollama | 默认连接平台内 Ollama | 已实现，待现场验证 | 注入 k3s Service DNS |
 | OpenWebUI 外部地址 | 允许填写外部模型服务地址并连通检查 | 已实现 | API/UI 已实现 |
 | k3s manifest | Deployment/Service/nodeSelector/env/volume/NodePort | 已实现 | Go 测试覆盖 |
-| GPU resource | GPU 服务声明 `nvidia.com/gpu` | 已实现，待现场验证 | 真实调度依赖 GPU runtime |
+| GPU resource | GPU 任务/服务按算力池资源映射声明 `nvidia.com/gpu` 或 `amd.com/gpu` | 已实现，待现场验证 | 真实调度依赖 NVIDIA/AMD device plugin 暴露对应 runtime resource |
 | kubectl apply | apply 后等待 rollout | 已实现，待现场验证 | 真实集群链路待跑通 |
 | 生命周期操作 | 启动、停止、重启、删除 | 已实现 | API/UI 已实现 |
 | 服务日志 | 查看最近日志和错误 | 已实现 | 数据库日志与 kubectl logs 路径已实现 |
@@ -137,7 +139,7 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 任务类型硬拦截 | 不允许的任务类型不能绕过前端提交 | 已实现 | 返回 `TASK_TYPE_NOT_ALLOWED` |
 | 默认队列生效 | 算力池配置默认队列后，任务提交自动关联；队列不可用时阻断 | 已实现 | 返回 `DEFAULT_QUEUE_UNAVAILABLE` |
 | 统一资源模型 | 算力池详情展示 CPU、内存、磁盘、GPU/NPU、runtime resource 汇总 | 已实现 | `resource_model` 由节点、指标、加速器和预留数据聚合，不单独落库 |
-| 异构资源映射 | 支持配置 GPU runtime resource name 等资源映射 | 已实现 | 默认支持 `nvidia.com/gpu`，后续可扩展 NPU resource name |
+| 异构资源映射 | 支持配置 GPU runtime resource name 等资源映射 | 已实现 | 默认支持 `nvidia.com/gpu`，AMD ROCm 支持 `amd.com/gpu`，后续可扩展 NPU resource name |
 | 拓扑状态展示 | 资源拓扑按算力池准入状态显示颜色和原因 | 已实现 | `#/topology` 默认拓扑图展示池、节点、服务、任务关系 |
 
 ## 4. 现场验收 Go/No-Go 门禁
@@ -148,8 +150,8 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 2. 至少 3 台子节点在 10 分钟内完成 Agent 注册和 k3s worker 加入。
 3. `kubectl get nodes -o wide` 可看到 1 台 Ready 主节点，且带 `control-plane` 或 `master` 角色。
 4. `kubectl get nodes -o wide` 可看到至少 3 台 Ready 子节点。
-5. 至少 1 台 NVIDIA GPU Linux 子节点展示 GPU 型号、显存、利用率、温度和驱动版本。
-6. `scripts/gpu-runtime-preflight.sh` 输出 0 failure，并归档为 `gpu-runtime-preflight.txt`。
+5. 至少 1 台 NVIDIA 或 AMD GPU Linux 子节点展示 GPU 型号、显存、利用率、温度和驱动版本；AMD 节点还应展示 ROCm runtime 与 `amd.com/gpu` 映射。
+6. `scripts/gpu-runtime-preflight.sh` 输出 0 failure，并归档为 `gpu-runtime-preflight.txt`；AMD 场景使用 `GPU_VENDOR=amd EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh`。
 7. 如本次包含 NPU，`scripts/npu-runtime-preflight.sh` 输出 0 failure，并归档为 `npu-runtime-preflight.txt`。
 8. Ollama 在 GPU 节点真实部署成功，Deployment rollout 成功，Service 暴露 11434，`/api/tags` 和一次 `/api/generate` 可用。
 9. OpenWebUI 默认连接平台内 Ollama，Deployment rollout 成功，Service 暴露 HTTP 端口，并完成一次模型调用。
@@ -168,8 +170,8 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 | 准备项 | 要求 |
 |---|---|
 | 主节点 | Ubuntu 22.04，建议 8C/16G/200G 以上，可访问子节点 |
-| 子节点 | 至少 3 台 Linux/Windows 节点，建议至少 1 台 NVIDIA GPU Linux 节点 |
-| GPU 节点 | NVIDIA 驱动、container runtime、device plugin 条件可安装或已安装 |
+| 子节点 | 至少 3 台 Linux/Windows 节点，建议至少 1 台 NVIDIA 或 AMD GPU Linux 节点 |
+| GPU 节点 | NVIDIA 驱动或 AMD ROCm、container runtime、对应 device plugin 条件可安装或已安装 |
 | NPU 节点 | 如验 NPU，准备 Huawei Ascend 或指定 NPU 环境 |
 | 网络 | 主节点与子节点互通，63382、6443、服务 NodePort 可访问 |
 | 镜像 | Ollama、OpenWebUI、BGE 镜像可拉取，或已准备内网 registry |
@@ -194,7 +196,7 @@ MVP 核心承诺：用 1 台主节点 + 3 到 10 台 GPU/NPU/CPU 子节点，在
 
 建议按以下顺序执行：
 
-1. 准备 1 台 Ubuntu 22.04 主节点和至少 3 台子节点，其中至少 1 台为 NVIDIA GPU Linux 节点。
+1. 准备 1 台 Ubuntu 22.04 主节点和至少 3 台子节点，其中至少 1 台为 NVIDIA 或 AMD GPU Linux 节点。
 2. 主节点执行 control-plane 预检。
 3. GPU 节点执行 gpu 预检。
 4. 如包含 NPU，NPU 节点执行 npu 预检。
@@ -225,6 +227,9 @@ PREFLIGHT_ROLE=control-plane bash scripts/p0-site-preflight.sh
 ```bash
 PREFLIGHT_ROLE=gpu MASTER_URL=http://<control-plane-ip>:63382 bash scripts/p0-site-preflight.sh
 EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh
+
+# AMD ROCm GPU 场景
+GPU_VENDOR=amd EXPECTED_GPU_NODES=1 bash scripts/gpu-runtime-preflight.sh
 ```
 
 ### 7.3 NPU 节点预检
@@ -262,6 +267,7 @@ bash scripts/p0-field-runner.sh
 
 ```bash
 npm run p0:verify -- exports/p0-evidence-<timestamp> \
+  --gpu-vendor nvidia \
   --strict-site \
   --failure-drill-dir exports/p0-failure-drill-<timestamp> \
   --preflight-dir exports/preflight-control-plane-<timestamp> \
@@ -273,6 +279,9 @@ npm run p0:verify -- exports/p0-evidence-<timestamp> \
   --agent-install-evidence-dir exports/agent-install-evidence-cpu-01 \
   --agent-install-evidence-dir exports/agent-install-evidence-cpu-02 \
   --gap-report exports/p0-evidence-gap-report.md
+
+# AMD ROCm GPU 场景将 --gpu-vendor nvidia 替换为：
+# --gpu-vendor amd
 ```
 
 如现场包含 Windows 预检，再追加：
@@ -349,7 +358,7 @@ npm run p0:verify -- exports/p0-evidence-<timestamp> \
 | ND-02 | Windows 节点接入 | PowerShell 命令可下载并执行 `install-agent.ps1`，完成预检、注册和 Windows Service 安装 | 待验收 |
 | ND-03 | k3s worker join | 3 台子节点 Ready | 待验收 |
 | ND-04 | CPU/内存/磁盘 | 控制台展示基础资源 | 待验收 |
-| ND-05 | GPU 指标 | 展示 NVIDIA GPU 型号、显存、利用率、温度、驱动 | 待验收 |
+| ND-05 | GPU 指标 | 展示 NVIDIA 或 AMD GPU 型号、显存、利用率、温度、驱动/runtime；AMD Linux 节点可见 `amd.com/gpu` 映射 | 待验收 |
 | ND-06 | NPU 指标 | 如验 NPU，展示 NPU 型号、内存/显存、利用率、温度 | 待验收 |
 | ND-07 | 节点标签 | 可保存并刷新显示 | 待验收 |
 
@@ -387,7 +396,8 @@ npm run p0:verify -- exports/p0-evidence-<timestamp> \
 | CPOL-02 | 维护窗口拦截 | 将维护窗口设置为覆盖当前时间后，任务创建和服务部署前检查均返回 `POOL_IN_MAINTENANCE` | 待验收 |
 | CPOL-03 | 任务类型拦截 | 只允许 `embedding_batch` 后提交 `llm_batch`，后端返回 `TASK_TYPE_NOT_ALLOWED` | 待验收 |
 | CPOL-04 | 默认队列 | 算力池绑定可用默认队列后，任务提交自动带入默认队列；队列禁用时返回 `DEFAULT_QUEUE_UNAVAILABLE` | 待验收 |
-| CPOL-05 | 资源模型 | 算力池详情和 API 可见 `resource_model`，GPU/NPU runtime resource 与节点能力一致 | 待验收 |
+| CPOL-05 | 资源模型 | 算力池详情和 API 可见 `resource_model`，NVIDIA/AMD GPU 与 NPU runtime resource 与节点能力一致 | 待验收 |
+| CPOL-08 | AMD ROCm 映射 | AMD 算力池配置 `amd.com/gpu` 后，GPU 任务 manifest 使用 `amd.com/gpu`，不再写死 `nvidia.com/gpu` | 待验收 |
 | CPOL-06 | 拓扑状态 | 资源拓扑默认图视图能用颜色区分可调度、维护中、不可调度和资源未知状态 | 待验收 |
 | CPOL-07 | 前端防误选 | 任务管理和服务管理创建页面展示被阻断算力池但禁用选择，并显示阻断原因 | 待验收 |
 
@@ -399,7 +409,7 @@ P0 目标：把“演示 MVP”推进到“现场试点 MVP”。
 |---|---|---|---|---|---|
 | P0-01 | Linux 主节点安装 | 尚未在真实 Ubuntu 主机跑完整安装 | 执行预检和 `install-control-plane.sh` | 30 分钟内可访问控制台，安装报告齐全 | P0 |
 | P0-02 | Linux Agent 接入 | 真实 3 子节点 join 未验收 | 在 3 台子节点执行接入命令 | 3 份不同 Node name 的 Agent 报告，均 Ready | P0 |
-| P0-03 | GPU runtime | 缺真实 NVIDIA runtime 证据 | 执行 GPU 预检和 runtime 预检 | `gpu-runtime-preflight.txt` 0 failure | P0 |
+| P0-03 | GPU runtime | 缺真实 NVIDIA/AMD runtime 证据 | NVIDIA 执行默认 GPU 预检；AMD 执行 `GPU_VENDOR=amd scripts/gpu-runtime-preflight.sh` 或 `scripts/amd-gpu-runtime-preflight.sh` | 对应 `gpu-runtime-preflight.txt` 或 `amd-gpu-runtime-preflight.txt` 0 failure | P0 |
 | P0-04 | NPU runtime | NPU 是试点能力，缺硬件验证 | 如本次包含 NPU，执行 NPU 预检 | `npu-runtime-preflight.txt` 0 failure，API 可见 NPU 指标 | P0 |
 | P0-05 | Ollama 真实部署 | manifest 已测，真实集群未验 | 在 GPU 节点部署 Ollama | rollout 成功，API 调用成功 | P0 |
 | P0-06 | OpenWebUI 真实部署 | 默认内置 Ollama 链路待验 | 部署 OpenWebUI 并做一次模型调用 | WebUI 可访问，`OLLAMA_BASE_URL` 指向平台内 Service DNS | P0 |

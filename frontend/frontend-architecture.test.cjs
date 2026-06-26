@@ -33,21 +33,21 @@ test("frontend is a React TypeScript Vite Ant Design app", () => {
 
 test("frontend has page-level modules for the complete MVP surface", () => {
   for (const file of [
-    "src/pages/AuthPage.tsx",
-    "src/pages/DashboardPage.tsx",
-    "src/pages/NodesPage.tsx",
-    "src/pages/NodeDetailPage.tsx",
-    "src/pages/NodeJoinPage.tsx",
-    "src/pages/NodeDiscoveryPage.tsx",
-    "src/pages/AlertsPage.tsx",
-    "src/pages/LogsPage.tsx",
-    "src/pages/OpsWorkbenchPage.tsx",
-    "src/pages/PlatformDeploymentPage.tsx",
-    "src/pages/ServicesPage.tsx",
-    "src/pages/ServiceDetailPage.tsx",
-    "src/pages/DeployPage.tsx",
-    "src/pages/UsersPage.tsx",
-    "src/pages/RolesPage.tsx",
+    "src/pages/auth/AuthPage.tsx",
+    "src/pages/dashboard/DashboardPage.tsx",
+    "src/pages/nodes/NodesPage.tsx",
+    "src/pages/nodes/NodeDetailPage.tsx",
+    "src/pages/nodes/NodeJoinPage.tsx",
+    "src/pages/nodes/NodeDiscoveryPage.tsx",
+    "src/pages/ops/alerts/AlertsPage.tsx",
+    "src/pages/ops/logs/LogsPage.tsx",
+    "src/pages/ops/workbench/OpsWorkbenchPage.tsx",
+    "src/pages/platform/deployment/PlatformDeploymentPage.tsx",
+    "src/pages/services/ServicesPage.tsx",
+    "src/pages/services/ServiceDetailPage.tsx",
+    "src/pages/services/DeployPage.tsx",
+    "src/pages/system/users/UsersPage.tsx",
+    "src/pages/system/roles/RolesPage.tsx",
     "src/utils/permissions.ts"
   ]) {
     assert.equal(exists(file), true, `${file} should exist`);
@@ -70,6 +70,15 @@ test("frontend has page-level modules for the complete MVP surface", () => {
   assert.match(app, /#\/logs/);
   assert.match(app, /#\/ops/);
   assert.match(app, /#\/platform\/deploy/);
+});
+
+test("page components are organized by domain modules", () => {
+  const rootFiles = fs.readdirSync(pageDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .filter((name) => /Page\.tsx$|page\.test\.cjs$/.test(name));
+
+  assert.deepEqual(rootFiles, []);
 });
 
 test("frontend API client covers auth refresh user role nodes services tasks and templates", () => {
@@ -111,14 +120,14 @@ test("frontend API client covers auth refresh user role nodes services tasks and
 });
 
 test("node join page copies generated commands with clipboard fallback", () => {
-  const page = read("src/pages/NodeJoinPage.tsx");
+  const page = read("src/pages/nodes/NodeJoinPage.tsx");
   assert.match(page, /navigator\.clipboard\?\.writeText/);
   assert.match(page, /document\.execCommand\("copy"\)/);
   assert.match(page, /message\.error/);
 });
 
 test("node join page validates required join command fields", () => {
-  const page = read("src/pages/NodeJoinPage.tsx");
+  const page = read("src/pages/nodes/NodeJoinPage.tsx");
 
   assert.match(page, /name="os_type"[\s\S]{0,120}rules=\{\[\{ required:\s*true,\s*message:\s*"请选择节点系统" \}\]\}/);
   assert.match(page, /name="node_type"[\s\S]{0,120}rules=\{\[\{ required:\s*true,\s*message:\s*"请选择节点类型" \}\]\}/);
@@ -126,7 +135,7 @@ test("node join page validates required join command fields", () => {
 });
 
 test("node join token records render the full API fields", () => {
-  const page = read("src/pages/NodeJoinPage.tsx");
+  const page = read("src/pages/nodes/NodeJoinPage.tsx");
   const types = read("src/types.ts");
 
   assert.match(types, /status\?:\s*string/);
@@ -138,7 +147,7 @@ test("node join token records render the full API fields", () => {
 });
 
 test("node list supports deleting nodes and detail page supports manual refresh", () => {
-  const list = read("src/pages/NodesPage.tsx");
+  const list = read("src/pages/nodes/NodesPage.tsx");
   assert.match(list, /OperationLinks/);
   assert.match(list, /confirm:\s*\{\s*title:\s*"鍒犻櫎鑺傜偣"|confirm:\s*\{\s*title:\s*"删除节点"/);
   assert.match(list, /deleteNode/);
@@ -146,7 +155,7 @@ test("node list supports deleting nodes and detail page supports manual refresh"
   assert.match(list, /title:\s*"角色"/);
   assert.doesNotMatch(list, /控制节点|工作节点/);
 
-  const detail = read("src/pages/NodeDetailPage.tsx");
+  const detail = read("src/pages/nodes/NodeDetailPage.tsx");
   assert.match(detail, /ReloadOutlined/);
   assert.match(detail, /invalidateQueries\(\{\s*queryKey:\s*\["node", id\]\s*\}\)/);
   assert.match(detail, /node\.node_role/);
@@ -155,8 +164,8 @@ test("node list supports deleting nodes and detail page supports manual refresh"
 });
 
 test("control-plane nodes are protected from destructive node actions in the UI", () => {
-  const list = read("src/pages/NodesPage.tsx");
-  const detail = read("src/pages/NodeDetailPage.tsx");
+  const list = read("src/pages/nodes/NodesPage.tsx");
+  const detail = read("src/pages/nodes/NodeDetailPage.tsx");
 
   assert.match(list, /isControlPlaneNode/);
   assert.match(list, /!isControlPlaneNode\(row\)[\s\S]{0,260}key:\s*"isolate"/);
@@ -169,7 +178,7 @@ test("control-plane nodes are protected from destructive node actions in the UI"
 test("service deployment node selector displays runtime scheduling and scheduler states", () => {
   assert.equal(exists("src/components/NodeSelectOption.tsx"), true);
   const component = read("src/components/NodeSelectOption.tsx");
-  const deploy = read("src/pages/DeployPage.tsx");
+  const deploy = read("src/pages/services/DeployPage.tsx");
 
   assert.match(component, /nodeSelectSelectedLabel/);
   assert.match(component, /renderNodeSelectDropdownOption/);
@@ -189,7 +198,7 @@ test("service deployment node selector displays runtime scheduling and scheduler
 });
 
 test("node detail metadata grid constrains long runtime values with fixed label and value columns", () => {
-  const detail = read("src/pages/NodeDetailPage.tsx");
+  const detail = read("src/pages/nodes/NodeDetailPage.tsx");
   const theme = read("src/styles/theme.css");
 
   assert.match(detail, /Tooltip/);
@@ -210,10 +219,10 @@ test("node detail metadata grid constrains long runtime values with fixed label 
 });
 
 test("P1 observability pages and discovery evidence UI are wired into the frontend", () => {
-  const alertsPage = read("src/pages/AlertsPage.tsx");
-  const logsPage = read("src/pages/LogsPage.tsx");
-  const opsPage = read("src/pages/OpsWorkbenchPage.tsx");
-  const discoveryPage = read("src/pages/NodeDiscoveryPage.tsx");
+  const alertsPage = read("src/pages/ops/alerts/AlertsPage.tsx");
+  const logsPage = read("src/pages/ops/logs/LogsPage.tsx");
+  const opsPage = read("src/pages/ops/workbench/OpsWorkbenchPage.tsx");
+  const discoveryPage = read("src/pages/nodes/NodeDiscoveryPage.tsx");
   const permissions = read("src/utils/permissions.ts");
 
   assert.match(alertsPage, /告警中心/);
@@ -246,7 +255,7 @@ test("P1 observability pages and discovery evidence UI are wired into the fronte
 });
 
 test("alert list summary column constrains long alert text with tooltip ellipsis", () => {
-  const alertsPage = read("src/pages/AlertsPage.tsx");
+  const alertsPage = read("src/pages/ops/alerts/AlertsPage.tsx");
 
   assert.match(alertsPage, /alertSummaryColumnWidth/);
   assert.match(alertsPage, /title:\s*"告警"[\s\S]{0,180}width:\s*alertSummaryColumnWidth/);
@@ -278,23 +287,23 @@ test("global UI uses squared enterprise table styling", () => {
 
 test("all page tables support horizontal scroll and fixed action columns", () => {
   const tablePages = [
-    "AlertsPage.tsx",
-    "DashboardPage.tsx",
-    "DeployPage.tsx",
-    "LogsPage.tsx",
-    "NodeDetailPage.tsx",
-    "NodeDiscoveryPage.tsx",
-    "NodeJoinPage.tsx",
-    "NodesPage.tsx",
-    "OpsWorkbenchPage.tsx",
-    "RolesPage.tsx",
-    "ServiceDetailPage.tsx",
-    "ServicesPage.tsx",
-    "UsersPage.tsx"
+    "src/pages/ops/alerts/AlertsPage.tsx",
+    "src/pages/dashboard/DashboardPage.tsx",
+    "src/pages/services/DeployPage.tsx",
+    "src/pages/ops/logs/LogsPage.tsx",
+    "src/pages/nodes/NodeDetailPage.tsx",
+    "src/pages/nodes/NodeDiscoveryPage.tsx",
+    "src/pages/nodes/NodeJoinPage.tsx",
+    "src/pages/nodes/NodesPage.tsx",
+    "src/pages/ops/workbench/OpsWorkbenchPage.tsx",
+    "src/pages/system/roles/RolesPage.tsx",
+    "src/pages/services/ServiceDetailPage.tsx",
+    "src/pages/services/ServicesPage.tsx",
+    "src/pages/system/users/UsersPage.tsx"
   ];
 
   for (const page of tablePages) {
-    const source = fs.readFileSync(path.join(pageDir, page), "utf8");
+    const source = read(page);
     assert.match(source, /ConsoleTable/, `${page} should use the shared ConsoleTable`);
     assert.doesNotMatch(source, /<Table(?:<|\s)/, `${page} should not use raw Ant Design Table`);
 
@@ -312,9 +321,16 @@ test("list operations use inline text links and sider owns account actions", () 
   assert.match(operationLinks, /Popconfirm/);
   assert.match(operationLinks, /operationColumnWidth/);
 
-  const operationPages = ["AlertsPage.tsx", "NodeDiscoveryPage.tsx", "NodesPage.tsx", "RolesPage.tsx", "ServicesPage.tsx", "UsersPage.tsx"];
+  const operationPages = [
+    "src/pages/ops/alerts/AlertsPage.tsx",
+    "src/pages/nodes/NodeDiscoveryPage.tsx",
+    "src/pages/nodes/NodesPage.tsx",
+    "src/pages/system/roles/RolesPage.tsx",
+    "src/pages/services/ServicesPage.tsx",
+    "src/pages/system/users/UsersPage.tsx"
+  ];
   for (const page of operationPages) {
-    const source = fs.readFileSync(path.join(pageDir, page), "utf8");
+    const source = read(page);
     assert.match(source, /OperationLinks/, `${page} should use OperationLinks in action columns`);
     assert.match(source, /operationColumnWidth/, `${page} should size operation columns from visible action text`);
     assert.doesNotMatch(source, /width:\s*(?:2[8-9]\d|[3-9]\d{2,})/, `${page} should not hard-code an oversized action column`);
@@ -349,6 +365,15 @@ test("app shell keeps the sider fixed while page content scrolls independently",
   assert.match(theme, /\.app-content\s*\{[\s\S]*height:\s*calc\(100vh - 64px\)/);
   assert.match(theme, /\.sider-inner\s*\{[\s\S]*height:\s*100%/);
   assert.match(theme, /\.app-menu\s*\{[\s\S]*min-height:\s*0/);
+});
+
+test("app shell keeps sider menu scrollable without showing native scrollbars", () => {
+  const theme = read("src/styles/theme.css");
+
+  assert.match(theme, /\.app-menu\s*\{[\s\S]*overflow-y:\s*auto/);
+  assert.match(theme, /\.app-menu\s*\{[\s\S]*scrollbar-width:\s*none/);
+  assert.match(theme, /\.app-menu\s*\{[\s\S]*-ms-overflow-style:\s*none/);
+  assert.match(theme, /\.app-menu::-webkit-scrollbar\s*\{[\s\S]*(?:display:\s*none|width:\s*0)/);
 });
 
 test("app shell keeps grouped menus closed by default and distinguishes ops icons", () => {
@@ -390,7 +415,7 @@ test("app shell header exposes global search and lightweight runtime indicators"
 });
 
 test("service management exposes list actions and readable service detail parameters", () => {
-  const list = read("src/pages/ServicesPage.tsx");
+  const list = read("src/pages/services/ServicesPage.tsx");
   assert.match(list, /servicesAction/);
   assert.match(list, /servicesDelete/);
   assert.match(list, /serviceAction/);
@@ -399,7 +424,7 @@ test("service management exposes list actions and readable service detail parame
   assert.match(list, /fixed:\s*"right"/);
   assert.match(list, /OperationLinks/);
 
-  const detail = read("src/pages/ServiceDetailPage.tsx");
+  const detail = read("src/pages/services/ServiceDetailPage.tsx");
   assert.match(detail, /ArrowLeftOutlined/);
   assert.match(detail, /navigate\("#\/services"\)/);
   assert.match(detail, /service-params-box/);
@@ -414,8 +439,8 @@ test("style direction document records current square console treatment", () => 
 });
 
 test("node management surfaces scheduler status in list and detail views", () => {
-  const list = read("src/pages/NodesPage.tsx");
-  const detail = read("src/pages/NodeDetailPage.tsx");
+  const list = read("src/pages/nodes/NodesPage.tsx");
+  const detail = read("src/pages/nodes/NodeDetailPage.tsx");
   const types = read("src/types.ts");
   const tags = read("src/components/StatusTag.tsx");
 
@@ -430,8 +455,8 @@ test("node management surfaces scheduler status in list and detail views", () =>
 });
 
 test("node management surfaces compute pool membership in list and detail views", () => {
-  const list = read("src/pages/NodesPage.tsx");
-  const detail = read("src/pages/NodeDetailPage.tsx");
+  const list = read("src/pages/nodes/NodesPage.tsx");
+  const detail = read("src/pages/nodes/NodeDetailPage.tsx");
   const types = read("src/types.ts");
 
   assert.match(types, /pool_id\?:\s*string/);

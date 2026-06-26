@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const DefaultGPURuntimeResourceName = "nvidia.com/gpu"
+
 func TaskCPU(resource map[string]any) string {
 	cores := intValue(firstNonNil(resource["cpu"], resource["cpu_cores"], resource["cpu_core"]))
 	if cores <= 0 {
@@ -32,6 +34,21 @@ func TaskGPUCount(resource map[string]any) int64 {
 		return 0
 	}
 	return intValue(firstNonNil(resource["gpu_count"], resource["accelerator_count"], 1))
+}
+
+func TaskGPUResourceName(resource map[string]any) string {
+	if TaskGPUCount(resource) <= 0 {
+		return ""
+	}
+	name := strings.TrimSpace(stringValue(firstNonNil(
+		resource["gpu_runtime_resource_name"],
+		resource["runtime_resource_name"],
+		resource["resource_name"],
+	)))
+	if name == "" {
+		return DefaultGPURuntimeResourceName
+	}
+	return name
 }
 
 func TaskVolumes(params map[string]any) []map[string]any {

@@ -122,6 +122,21 @@ func DirectoryPermission(path, method string) string {
 	}
 }
 
+func IdentityProviderPermission(path, method string) string {
+	switch {
+	case strings.HasSuffix(path, "/test-connection") && method == http.MethodPost:
+		return PermissionIdentityProviderTest
+	case strings.HasSuffix(path, "/test-login") && method == http.MethodPost:
+		return PermissionIdentityProviderTest
+	case method == http.MethodPost,
+		method == http.MethodPatch,
+		method == http.MethodDelete:
+		return PermissionIdentityProviderManage
+	default:
+		return PermissionIdentityProviderView
+	}
+}
+
 func PlatformServerPermission(path, method string) string {
 	switch {
 	case path == "/api/v1/platform/server-config" && method == http.MethodPatch:

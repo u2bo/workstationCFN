@@ -43,6 +43,46 @@ func TestHandlersLoginOptionsDefault(t *testing.T) {
 	}
 }
 
+func TestHandlersLoginOptionsIncludesIdentityProvidersWithoutDroppingLDAPFields(t *testing.T) {
+	store, _ := newDirectoryStoreTestStore(t)
+	enableDirectorySettingsForAuthTest(t, store, "role_operator")
+	handlers := Handlers{
+		Store: store,
+		LoginProviders: staticLoginProviderLister{
+			items: []LoginProviderOption{
+				{ID: "idp_team_ai", Type: "oidc", Label: "Team AI", LoginMode: "redirect", Default: true},
+			},
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/login-options", nil)
+	recorder := httptest.NewRecorder()
+	handlers.HandleLoginOptions(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var envelope struct {
+		Data struct {
+			LocalEnabled       bool                  `json:"local_enabled"`
+			LDAPEnabled        bool                  `json:"ldap_enabled"`
+			LDAPLabel          string                `json:"ldap_label"`
+			DefaultLoginMethod string                `json:"default_login_method"`
+			Providers          []LoginProviderOption `json:"providers"`
+		} `json:"data"`
+	}
+	decodeDirectoryHandlerEnvelope(t, recorder, &envelope)
+	if !envelope.Data.LocalEnabled || !envelope.Data.LDAPEnabled || envelope.Data.LDAPLabel == "" {
+		t.Fatalf("ldap compatibility fields missing: %+v", envelope.Data)
+	}
+	if envelope.Data.DefaultLoginMethod != "provider" {
+		t.Fatalf("default login method=%q, want provider", envelope.Data.DefaultLoginMethod)
+	}
+	if len(envelope.Data.Providers) != 1 || envelope.Data.Providers[0].ID != "idp_team_ai" || envelope.Data.Providers[0].LoginMode != "redirect" {
+		t.Fatalf("unexpected providers: %+v", envelope.Data.Providers)
+	}
+}
+
 func TestHandlersLDAPLoginCreatesPlatformSession(t *testing.T) {
 	store, sqlDB := newDirectoryStoreTestStore(t)
 	enableDirectorySettingsForAuthTest(t, store, "role_operator")
@@ -415,6 +455,14 @@ func decodeDirectoryHandlerEnvelope(t *testing.T, recorder *httptest.ResponseRec
 type directoryAuditCapture struct {
 	actors []shared.AuditActor
 	events []shared.AuditEvent
+}
+
+type staticLoginProviderLister struct {
+	items []LoginProviderOption
+}
+
+func (l staticLoginProviderLister) ListLoginProviders(context.Context) ([]LoginProviderOption, error) {
+	return l.items, nil
 }
 
 func (c *directoryAuditCapture) RecordAudit(ctx context.Context, actor shared.AuditActor, event shared.AuditEvent) error {

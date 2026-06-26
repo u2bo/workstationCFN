@@ -124,7 +124,53 @@ func PrepareTaskRequest(sqlDB *sql.DB, req TaskRequest) (ComputeTaskTemplateReco
 	}
 	params := mergeTaskRequestMaps(JSONMap(template.DefaultValuesJSON), req.Parameters)
 	resourceRequest := mergeTaskRequestMaps(JSONMap(template.ResourceRequirementsJSON), req.ResourceRequest)
+	resourceRequest, err = ApplyTaskGPUResourceMapping(sqlDB, req, resourceRequest)
+	if err != nil {
+		return ComputeTaskTemplateRecord{}, nil, nil, err
+	}
 	return template, params, resourceRequest, nil
+}
+
+func ApplyTaskGPUResourceMapping(sqlDB *sql.DB, req TaskRequest, resourceRequest map[string]any) (map[string]any, error) {
+	if TaskGPUCount(resourceRequest) <= 0 || taskResourceNameIsExplicit(resourceRequest) {
+		return resourceRequest, nil
+	}
+	poolID := strings.TrimSpace(req.PoolID)
+	if poolID == "" && strings.TrimSpace(req.NodeID) != "" {
+		pool, err := GetComputePoolForNode(sqlDB, req.NodeID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return resourceRequest, nil
+			}
+			return nil, err
+		}
+		poolID = pool.ID
+	}
+	if poolID == "" {
+		return resourceRequest, nil
+	}
+	pool, err := GetComputePool(sqlDB, poolID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return resourceRequest, nil
+		}
+		return nil, err
+	}
+	name := strings.TrimSpace(stringValue(JSONMap(pool.ResourceMappingJSON)["gpu_runtime_resource_name"]))
+	if name == "" {
+		return resourceRequest, nil
+	}
+	next := mergeTaskRequestMaps(resourceRequest, map[string]any{"gpu_runtime_resource_name": name})
+	return next, nil
+}
+
+func taskResourceNameIsExplicit(resourceRequest map[string]any) bool {
+	for _, key := range []string{"gpu_runtime_resource_name", "runtime_resource_name", "resource_name"} {
+		if strings.TrimSpace(stringValue(resourceRequest[key])) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func ResolveTaskQueue(sqlDB *sql.DB, queueID string) (QueueRecord, error) {

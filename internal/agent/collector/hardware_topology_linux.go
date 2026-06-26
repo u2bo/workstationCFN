@@ -36,7 +36,7 @@ func HardwareTopology(nodeID, collectorVersion string) HardwareTopologySnapshot 
 		failures++
 	}
 
-	snapshot.DeviceLinks = buildDeviceLinks(nvidiaSmi(), snapshot.NetworkInterfaces, snapshot.PCIeDevices)
+	snapshot.DeviceLinks = buildTopologyDeviceLinks(Accelerators(), snapshot.NetworkInterfaces, snapshot.PCIeDevices)
 	snapshot.Capabilities["network_interfaces"] = "ok"
 	snapshot.Status = topologyStatus(successes, failures)
 	return snapshot

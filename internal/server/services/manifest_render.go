@@ -121,7 +121,7 @@ spec:
 		}
 	}
 	if NeedsGPU(ctx.Service.Parameters) {
-		builder.WriteString(fmt.Sprintf("        resources:\n          limits:\n            nvidia.com/gpu: %d\n", intValue(firstNonNil(ctx.Service.Parameters["gpu_count"], 1))))
+		builder.WriteString(fmt.Sprintf("        resources:\n          limits:\n            %s: %d\n", ServiceGPUResourceName(ctx.Service.Parameters), intValue(firstNonNil(ctx.Service.Parameters["gpu_count"], 1))))
 	}
 	if useBGERuntime || len(volumes) > 0 {
 		builder.WriteString("        volumeMounts:\n")

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	servercompute "workstation-cfn/internal/server/compute"
@@ -90,6 +92,10 @@ func (c ServiceCreator) Create(ctx context.Context, req DeployRequestInput, acto
 		return ServiceCreatePlan{}, err
 	}
 	params := MergeMaps(template.DefaultValues, req.Parameters)
+	params, err = c.applyPoolGPUResourceMapping(ctx, req, params)
+	if err != nil {
+		return ServiceCreatePlan{}, err
+	}
 	node, err := c.resolveNode(ctx, req, params)
 	if err != nil {
 		return ServiceCreatePlan{}, err
@@ -223,6 +229,47 @@ func (c ServiceCreator) resolveParameters(ctx context.Context, template ServiceC
 		return params, nil
 	}
 	return c.config.ResolveParameters(ctx, template, params)
+}
+
+func (c ServiceCreator) applyPoolGPUResourceMapping(ctx context.Context, req DeployRequestInput, params map[string]any) (map[string]any, error) {
+	if c.config.DB == nil || !NeedsGPU(params) || serviceResourceNameIsExplicit(params) {
+		return params, nil
+	}
+	poolID := strings.TrimSpace(req.PoolID)
+	if poolID == "" && strings.TrimSpace(req.NodeID) != "" {
+		pool, err := servercompute.GetComputePoolForNode(c.config.DB, req.NodeID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return params, nil
+			}
+			return nil, err
+		}
+		poolID = pool.ID
+	}
+	if poolID == "" {
+		return params, nil
+	}
+	pool, err := servercompute.GetComputePool(c.config.DB, poolID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return params, nil
+		}
+		return nil, err
+	}
+	name := strings.TrimSpace(stringValue(servercompute.JSONMap(pool.ResourceMappingJSON)["gpu_runtime_resource_name"]))
+	if name == "" {
+		return params, nil
+	}
+	return MergeMaps(params, map[string]any{"gpu_runtime_resource_name": name}), nil
+}
+
+func serviceResourceNameIsExplicit(params map[string]any) bool {
+	for _, key := range []string{"gpu_runtime_resource_name", "runtime_resource_name", "resource_name"} {
+		if strings.TrimSpace(stringValue(params[key])) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (c ServiceCreator) createDeployment(ctx context.Context, req CreateServiceDeploymentRequest) error {

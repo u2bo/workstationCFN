@@ -18,6 +18,7 @@ type ControlPlaneRouteSet struct {
 	Compute       ControlPlaneComputeRoutes
 	Access        ControlPlaneAccessRoutes
 	Directory     ControlPlaneDirectoryRoutes
+	Identity      ControlPlaneIdentityRoutes
 	Agent         ControlPlaneAgentRoutes
 }
 
@@ -119,6 +120,11 @@ type ControlPlaneDirectoryRoutes struct {
 	RoleMappingRoute http.Handler
 }
 
+type ControlPlaneIdentityRoutes struct {
+	Providers     http.Handler
+	ProviderRoute http.Handler
+}
+
 type ControlPlaneAgentRoutes struct {
 	Register         http.Handler
 	K3sJoinConfig    http.Handler
@@ -139,6 +145,7 @@ func BuildControlPlaneHandler(
 	compute ControlPlaneComputeRoutes,
 	access ControlPlaneAccessRoutes,
 	directory ControlPlaneDirectoryRoutes,
+	identity ControlPlaneIdentityRoutes,
 	agent ControlPlaneAgentRoutes,
 ) http.Handler {
 	return BuildControlPlaneMux(ControlPlaneRouteSet{
@@ -152,6 +159,7 @@ func BuildControlPlaneHandler(
 		Compute:       compute,
 		Access:        access,
 		Directory:     directory,
+		Identity:      identity,
 		Agent:         agent,
 	})
 }
@@ -246,6 +254,8 @@ func BuildControlPlaneMux(routes ControlPlaneRouteSet) http.Handler {
 	registerRoute(mux, "/api/v1/directory/test-login", routes.Directory.TestLogin)
 	registerRoute(mux, "/api/v1/directory/role-mappings", routes.Directory.RoleMappings)
 	registerRoute(mux, "/api/v1/directory/role-mappings/", routes.Directory.RoleMappingRoute)
+	registerRoute(mux, "/api/v1/identity-providers", routes.Identity.Providers)
+	registerRoute(mux, "/api/v1/identity-providers/", routes.Identity.ProviderRoute)
 
 	registerRoute(mux, "/api/agent/v1/register", routes.Agent.Register)
 	registerRoute(mux, "/api/agent/v1/k3s-join-config", routes.Agent.K3sJoinConfig)

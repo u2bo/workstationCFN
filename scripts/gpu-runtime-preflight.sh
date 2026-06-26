@@ -2,6 +2,12 @@
 set -uo pipefail
 
 EXPECTED_GPU_NODES="${EXPECTED_GPU_NODES:-1}"
+GPU_VENDOR="${GPU_VENDOR:-nvidia}"
+
+if [[ "${GPU_VENDOR,,}" == "amd" || "${GPU_VENDOR,,}" == "rocm" ]]; then
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+  exec "$script_dir/amd-gpu-runtime-preflight.sh"
+fi
 
 fail_count=0
 warn_count=0

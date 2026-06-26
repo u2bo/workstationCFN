@@ -42,6 +42,8 @@ import type {
   DeployPayload,
   DeployTask,
   DeployValidation,
+  IdentityProvider,
+  IdentityProviderMapping,
   ComponentStatus,
   InstallCompletePayload,
   InstallStateResponse,
@@ -90,12 +92,14 @@ interface ApiEnvelope<T> {
 export class ApiClientError extends Error {
   code: string;
   status: number;
+  details?: Record<string, unknown>;
 
-  constructor(message: string, code: string, status: number) {
+  constructor(message: string, code: string, status: number, details?: Record<string, unknown>) {
     super(message);
     this.name = "ApiClientError";
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -137,7 +141,12 @@ async function doRequest<T>(path: string, options: RequestInit & { auth?: boolea
   });
   const envelope = await parseEnvelope<T>(response);
   if (!response.ok || envelope.error) {
-    throw new ApiClientError(envelope.error?.message || response.statusText, envelope.error?.code || "HTTP_ERROR", response.status);
+    throw new ApiClientError(
+      envelope.error?.message || response.statusText,
+      envelope.error?.code || "HTTP_ERROR",
+      response.status,
+      envelope.error?.details
+    );
   }
   return envelope.data as T;
 }
@@ -205,7 +214,12 @@ async function doFormRequest<T>(
   });
   const envelope = await parseEnvelope<T>(response);
   if (!response.ok || envelope.error) {
-    throw new ApiClientError(envelope.error?.message || response.statusText, envelope.error?.code || "HTTP_ERROR", response.status);
+    throw new ApiClientError(
+      envelope.error?.message || response.statusText,
+      envelope.error?.code || "HTTP_ERROR",
+      response.status,
+      envelope.error?.details
+    );
   }
   return envelope.data as T;
 }
@@ -252,6 +266,13 @@ export const apiClient = {
   loginOptions: () => request<LoginOptions>("/api/v1/auth/login-options", { auth: false }),
   ldapLogin: (payload: { username: string; password: string }) =>
     request<AuthResponse>("/api/v1/auth/ldap-login", { method: "POST", auth: false, body: JSON.stringify(payload) }),
+  idpAuthorizeUrl: (providerId: string, redirectAfterLogin = "#/dashboard") =>
+    request<{ authorize_url: string }>(
+      `/api/v1/auth/idp/${providerId}/authorize-url${queryString({ redirect_after_login: redirectAfterLogin })}`,
+      { auth: false }
+    ),
+  exchangeIdentityLogin: (payload: { code: string }) =>
+    request<AuthResponse>("/api/v1/auth/idp/exchange", { method: "POST", auth: false, body: JSON.stringify(payload) }),
   refresh: () => refreshAccessToken(),
   logout: () => request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST", body: "{}" }),
   logoutAll: () => request<{ ok: boolean }>("/api/v1/auth/logout-all", { method: "POST", body: "{}" }),
@@ -291,6 +312,28 @@ export const apiClient = {
   updateDirectoryRoleMapping: (id: string, payload: Partial<DirectoryRoleMapping>) =>
     request<{ ok: boolean }>(`/api/v1/directory/role-mappings/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteDirectoryRoleMapping: (id: string) => request<{ ok: boolean }>(`/api/v1/directory/role-mappings/${id}`, { method: "DELETE" }),
+  identityProviders: () => request<IdentityProvider[]>("/api/v1/identity-providers"),
+  identityProvider: (id: string) => request<IdentityProvider>(`/api/v1/identity-providers/${id}`),
+  createIdentityProvider: (payload: Partial<IdentityProvider>) =>
+    request<IdentityProvider>("/api/v1/identity-providers", { method: "POST", body: JSON.stringify(payload) }),
+  updateIdentityProvider: (id: string, payload: Partial<IdentityProvider>) =>
+    request<IdentityProvider>(`/api/v1/identity-providers/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteIdentityProvider: (id: string) => request<{ ok: boolean }>(`/api/v1/identity-providers/${id}`, { method: "DELETE" }),
+  testIdentityProviderConnection: (id: string) =>
+    request<{ ok: boolean; status: string; message: string }>(`/api/v1/identity-providers/${id}/test-connection`, {
+      method: "POST",
+      body: "{}"
+    }),
+  identityProviderMappings: (providerId: string) => request<IdentityProviderMapping[]>(`/api/v1/identity-providers/${providerId}/mappings`),
+  createIdentityProviderMapping: (providerId: string, payload: Partial<IdentityProviderMapping>) =>
+    request<IdentityProviderMapping>(`/api/v1/identity-providers/${providerId}/mappings`, { method: "POST", body: JSON.stringify(payload) }),
+  updateIdentityProviderMapping: (providerId: string, mappingId: string, payload: Partial<IdentityProviderMapping>) =>
+    request<IdentityProviderMapping>(`/api/v1/identity-providers/${providerId}/mappings/${mappingId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }),
+  deleteIdentityProviderMapping: (providerId: string, mappingId: string) =>
+    request<{ ok: boolean }>(`/api/v1/identity-providers/${providerId}/mappings/${mappingId}`, { method: "DELETE" }),
   dashboard: () => request<DashboardOverview>("/api/v1/dashboard/overview"),
   resourceTopology: () => request<ResourceTopologyResponse>("/api/v1/resource-topology"),
   nodes: () => request<WorkstationNode[]>("/api/v1/nodes"),

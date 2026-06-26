@@ -26,6 +26,8 @@ type appConfig struct {
 	AuthCookieSecure   bool
 	AuthCookieSameSite http.SameSite
 	DirectorySecret    string
+	IdentitySecret     string
+	PublicBaseURL      string
 }
 
 func newApp(config appConfig) (*app, error) {
@@ -39,6 +41,8 @@ func newApp(config appConfig) (*app, error) {
 		Auth: serverapp.AuthRuntimeConfig{
 			JWTSecret:       config.JWTSecret,
 			DirectorySecret: config.DirectorySecret,
+			IdentitySecret:  config.IdentitySecret,
+			PublicBaseURL:   config.PublicBaseURL,
 			JWTIssuer:       config.JWTIssuer,
 			AccessTokenTTL:  config.AccessTokenTTL,
 			RefreshTokenTTL: config.RefreshTokenTTL,

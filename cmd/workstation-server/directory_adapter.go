@@ -40,8 +40,9 @@ func (a *app) directoryHandlers() serverdirectory.Handlers {
 			SameSite:        a.authRuntime.CookieSameSite,
 			RefreshTokenTTL: a.authRuntime.RefreshTokenTTL,
 		},
-		RandomID:      randomID,
-		AuditRecorder: a.auditRecorder(),
+		RandomID:       randomID,
+		AuditRecorder:  a.auditRecorder(),
+		LoginProviders: a.identityLoginProviderLister(),
 	}
 }
 

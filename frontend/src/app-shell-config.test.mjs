@@ -19,6 +19,7 @@ const permissionCodes = {
   logsView: "logs:view",
   auditView: "audit:view",
   opsView: "ops:view",
+  identityProviderView: "identity_provider:view",
   directoryView: "directory:view",
   usersView: "users:view",
   rolesView: "roles:view"
@@ -35,6 +36,7 @@ test("selectedMenuKey matches the routes", () => {
   assert.equal(selectedMenuKey("#/platform/deploy"), "platform-deploy");
   assert.equal(selectedMenuKey("#/platform/server"), "platform-server");
   assert.equal(selectedMenuKey("#/platform/backups"), "platform-backups");
+  assert.equal(selectedMenuKey("#/system/identity-providers"), "identity-providers");
   assert.equal(selectedMenuKey("#/system/directory"), "directory");
 });
 
@@ -43,6 +45,7 @@ test("firstAllowedRoute prefers dashboard and falls back through pages", () => {
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.opsView] }), "#/ops");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.logsView] }), "#/logs");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.auditView] }), "#/audit-events");
+  assert.equal(firstAllowedRoute({ permissions: [permissionCodes.identityProviderView] }), "#/system/identity-providers");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.directoryView] }), "#/system/directory");
   assert.equal(firstAllowedRoute({ permissions: [permissionCodes.backupView] }), "#/platform/backups");
   assert.equal(firstAllowedRoute({ permissions: [] }), "#/login");
@@ -111,6 +114,7 @@ test("buildNavItems uses the updated management labels", () => {
       permissionCodes.alertsView,
       permissionCodes.logsView,
       permissionCodes.auditView,
+      permissionCodes.identityProviderView,
       permissionCodes.directoryView,
       permissionCodes.usersView,
       permissionCodes.rolesView
@@ -120,7 +124,7 @@ test("buildNavItems uses the updated management labels", () => {
   assert.deepEqual(items.map((item) => item.label), ["算力池化", "队列管理", "节点管理", "平台管理", "调度策略", "额度管理", "服务管理", "任务管理", "运维管理", "系统管理"]);
   assert.deepEqual(items.find((item) => item.key === "platform")?.children?.map((item) => item.label), ["接入部署", "服务状态配置"]);
   assert.deepEqual(items.find((item) => item.key === "ops-management")?.children?.map((item) => item.label), ["运维总览", "告警中心", "日志中心", "操作审计"]);
-  assert.deepEqual(items.find((item) => item.key === "system-management")?.children?.map((item) => item.label), ["企业账号", "用户管理", "角色管理"]);
+  assert.deepEqual(items.find((item) => item.key === "system-management")?.children?.map((item) => item.label), ["身份提供商", "企业账号", "用户管理", "角色管理"]);
 });
 
 test("grouped menu parent icons are distinct from their child page icons", () => {
@@ -136,6 +140,7 @@ test("grouped menu parent icons are distinct from their child page icons", () =>
       permissionCodes.alertsView,
       permissionCodes.logsView,
       permissionCodes.auditView,
+      permissionCodes.identityProviderView,
       permissionCodes.directoryView,
       permissionCodes.usersView,
       permissionCodes.rolesView
@@ -169,6 +174,7 @@ test("buildNavItems follows the final MVP menu order for full access", () => {
       permissionCodes.alertsView,
       permissionCodes.logsView,
       permissionCodes.auditView,
+      permissionCodes.identityProviderView,
       permissionCodes.directoryView,
       permissionCodes.usersView,
       permissionCodes.rolesView
@@ -221,4 +227,12 @@ test("directory settings is exposed under system management when allowed", () =>
   assert.deepEqual(items.map((item) => item.key), ["system-management"]);
   assert.deepEqual(items[0]?.children?.map((item) => item.key), ["directory"]);
   assert.equal(items[0]?.route, "#/system/directory");
+});
+
+test("identity providers are exposed before legacy enterprise account settings", () => {
+  const items = buildNavItems({ permissions: [permissionCodes.identityProviderView, permissionCodes.directoryView] });
+
+  assert.deepEqual(items.map((item) => item.key), ["system-management"]);
+  assert.deepEqual(items[0]?.children?.map((item) => item.key), ["identity-providers", "directory"]);
+  assert.equal(items[0]?.route, "#/system/identity-providers");
 });

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"workstation-cfn/internal/server/httpapi"
@@ -56,7 +57,7 @@ func TestTaskRequestAPIErrorMapsValidationCodes(t *testing.T) {
 			if !errors.As(err, &apiErr) {
 				t.Fatalf("expected httpapi.HTTPError, got %#v", err)
 			}
-			if apiErr != tt.want {
+			if !reflect.DeepEqual(apiErr, tt.want) {
 				t.Fatalf("unexpected api error: got %+v want %+v", apiErr, tt.want)
 			}
 		})
@@ -110,7 +111,7 @@ func TestTaskSubmissionAPIErrorMapsSubmissionAndLookupErrors(t *testing.T) {
 			if !errors.As(err, &apiErr) {
 				t.Fatalf("expected httpapi.HTTPError, got %#v", err)
 			}
-			if apiErr != tt.want {
+			if !reflect.DeepEqual(apiErr, tt.want) {
 				t.Fatalf("unexpected api error: got %+v want %+v", apiErr, tt.want)
 			}
 		})

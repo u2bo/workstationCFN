@@ -38,6 +38,18 @@ func TestTaskGPUCountOnlyAppliesToGPUDeviceType(t *testing.T) {
 	}
 }
 
+func TestTaskGPUResourceNameUsesExplicitValueWithNvidiaDefault(t *testing.T) {
+	if got := TaskGPUResourceName(map[string]any{"device_type": "gpu"}); got != "nvidia.com/gpu" {
+		t.Fatalf("default gpu resource name=%q, want nvidia.com/gpu", got)
+	}
+	if got := TaskGPUResourceName(map[string]any{"device_type": "gpu", "gpu_runtime_resource_name": "amd.com/gpu"}); got != "amd.com/gpu" {
+		t.Fatalf("explicit gpu resource name=%q, want amd.com/gpu", got)
+	}
+	if got := TaskGPUResourceName(map[string]any{"device_type": "cpu", "gpu_runtime_resource_name": "amd.com/gpu"}); got != "" {
+		t.Fatalf("cpu resource name=%q, want empty", got)
+	}
+}
+
 func TestTaskVolumesOnlyUsesAbsolutePaths(t *testing.T) {
 	got := TaskVolumes(map[string]any{
 		"input_source": "/data/input/../input",

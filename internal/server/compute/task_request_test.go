@@ -79,6 +79,46 @@ func TestPrepareTaskRequestRequiresTemplateIDAndMergesDefaults(t *testing.T) {
 	}
 }
 
+func TestPrepareTaskRequestAppliesPoolGPUResourceMapping(t *testing.T) {
+	sqlDB := newTaskRequestTestDB(t)
+	seedTaskRequestPoolWithMapping(t, sqlDB, "pool_amd", "active", `{"gpu_runtime_resource_name":"amd.com/gpu"}`)
+	seedTaskRequestTemplate(t, sqlDB, "tmpl_amd", `{}`, `{"device_type":"gpu","gpu_count":1}`)
+
+	_, _, resource, err := PrepareTaskRequest(sqlDB, TaskRequest{
+		TemplateID:      "tmpl_amd",
+		PoolID:          "pool_amd",
+		SchedulingMode:  "pool",
+		ResourceRequest: map[string]any{"memory_gb": 8},
+	})
+	if err != nil {
+		t.Fatalf("prepare task request: %v", err)
+	}
+	if resource["gpu_runtime_resource_name"] != "amd.com/gpu" {
+		t.Fatalf("expected AMD GPU resource mapping, got %+v", resource)
+	}
+}
+
+func TestPrepareTaskRequestKeepsExplicitGPUResourceNameOverPoolMapping(t *testing.T) {
+	sqlDB := newTaskRequestTestDB(t)
+	seedTaskRequestPoolWithMapping(t, sqlDB, "pool_amd", "active", `{"gpu_runtime_resource_name":"amd.com/gpu"}`)
+	seedTaskRequestTemplate(t, sqlDB, "tmpl_amd", `{}`, `{"device_type":"gpu","gpu_count":1}`)
+
+	_, _, resource, err := PrepareTaskRequest(sqlDB, TaskRequest{
+		TemplateID:     "tmpl_amd",
+		PoolID:         "pool_amd",
+		SchedulingMode: "pool",
+		ResourceRequest: map[string]any{
+			"gpu_runtime_resource_name": "custom.example/gpu",
+		},
+	})
+	if err != nil {
+		t.Fatalf("prepare task request: %v", err)
+	}
+	if resource["gpu_runtime_resource_name"] != "custom.example/gpu" {
+		t.Fatalf("explicit GPU resource should win, got %+v", resource)
+	}
+}
+
 func assertTaskRequestValidationError(t *testing.T, err error, code, message string) {
 	t.Helper()
 	var validationErr RequestValidationError
@@ -174,6 +214,13 @@ func seedTaskRequestPool(t *testing.T, sqlDB *sql.DB, id, status string) {
 	t.Helper()
 	if _, err := sqlDB.Exec(`INSERT INTO compute_pools (id, name, status, created_at, updated_at) VALUES (?, ?, ?, 1000, 1000)`, id, id, status); err != nil {
 		t.Fatalf("seed task request pool: %v", err)
+	}
+}
+
+func seedTaskRequestPoolWithMapping(t *testing.T, sqlDB *sql.DB, id, status, resourceMappingJSON string) {
+	t.Helper()
+	if _, err := sqlDB.Exec(`INSERT INTO compute_pools (id, name, status, resource_mapping_json, created_at, updated_at) VALUES (?, ?, ?, ?, 1000, 1000)`, id, id, status, resourceMappingJSON); err != nil {
+		t.Fatalf("seed task request pool with mapping: %v", err)
 	}
 }
 

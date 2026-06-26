@@ -11,9 +11,12 @@ import (
 
 type Querier interface {
 	BindComputeTaskReservationRun(ctx context.Context, arg BindComputeTaskReservationRunParams) error
+	ClearDefaultIdentityProviders(ctx context.Context, id string) error
 	CompleteComputeTaskRun(ctx context.Context, arg CompleteComputeTaskRunParams) error
 	ComputeQueueTaskStatusSummary(ctx context.Context, queueID sql.NullString) ([]ComputeQueueTaskStatusSummaryRow, error)
 	ComputeQueueWaitingReasonSummary(ctx context.Context, queueID sql.NullString) ([]ComputeQueueWaitingReasonSummaryRow, error)
+	ConsumeIdentityLoginExchange(ctx context.Context, arg ConsumeIdentityLoginExchangeParams) error
+	ConsumeIdentityLoginTransaction(ctx context.Context, arg ConsumeIdentityLoginTransactionParams) error
 	ConsumeRegistrationToken(ctx context.Context, id string) error
 	CountActiveComputeTasks(ctx context.Context) (int64, error)
 	CountActiveComputeTasksByNode(ctx context.Context, nodeID sql.NullString) (int64, error)
@@ -40,6 +43,10 @@ type Querier interface {
 	CreateComputeTaskRun(ctx context.Context, arg CreateComputeTaskRunParams) error
 	CreateDirectoryRoleMapping(ctx context.Context, arg CreateDirectoryRoleMappingParams) error
 	CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUserParams) error
+	CreateIdentityLoginExchange(ctx context.Context, arg CreateIdentityLoginExchangeParams) error
+	CreateIdentityLoginTransaction(ctx context.Context, arg CreateIdentityLoginTransactionParams) error
+	CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) error
+	CreateIdentityProviderMapping(ctx context.Context, arg CreateIdentityProviderMappingParams) error
 	CreateNode(ctx context.Context, arg CreateNodeParams) error
 	CreateRestoreJob(ctx context.Context, arg CreateRestoreJobParams) error
 	CreateRole(ctx context.Context, arg CreateRoleParams) error
@@ -49,6 +56,8 @@ type Querier interface {
 	DeleteComputePool(ctx context.Context, id string) error
 	DeleteComputeQueue(ctx context.Context, id string) error
 	DeleteDirectoryRoleMapping(ctx context.Context, id string) error
+	DeleteIdentityProvider(ctx context.Context, id string) error
+	DeleteIdentityProviderMapping(ctx context.Context, arg DeleteIdentityProviderMappingParams) error
 	DeleteNode(ctx context.Context, id string) error
 	DeleteRolePermissions(ctx context.Context, roleID string) error
 	GetActiveComputeTaskReservation(ctx context.Context, taskID string) (ComputeTaskReservation, error)
@@ -65,6 +74,10 @@ type Querier interface {
 	GetDeployTask(ctx context.Context, id string) (DeployTask, error)
 	GetDirectoryRoleMapping(ctx context.Context, id string) (DirectoryRoleMapping, error)
 	GetDirectorySettings(ctx context.Context) (DirectorySetting, error)
+	GetIdentityLoginExchangeByCode(ctx context.Context, codeHash string) (IdentityLoginExchange, error)
+	GetIdentityLoginTransactionByState(ctx context.Context, stateHash string) (IdentityLoginTransaction, error)
+	GetIdentityProvider(ctx context.Context, id string) (IdentityProvider, error)
+	GetIdentityProviderSecret(ctx context.Context, arg GetIdentityProviderSecretParams) (IdentityProviderSecret, error)
 	GetNode(ctx context.Context, id string) (GetNodeRow, error)
 	GetPlatformInstallation(ctx context.Context, id string) (PlatformInstallation, error)
 	GetPlatformServerConfig(ctx context.Context, key string) (PlatformServerConfig, error)
@@ -109,6 +122,10 @@ type Querier interface {
 	ListDeployTasks(ctx context.Context, limit int64) ([]DeployTask, error)
 	ListDirectoryRoleMappings(ctx context.Context) ([]DirectoryRoleMapping, error)
 	ListEnabledDirectoryRoleMappings(ctx context.Context) ([]DirectoryRoleMapping, error)
+	ListEnabledIdentityProviderMappings(ctx context.Context, providerID string) ([]IdentityProviderMapping, error)
+	ListEnabledLoginIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
+	ListIdentityProviderMappings(ctx context.Context, providerID string) ([]IdentityProviderMapping, error)
+	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	ListNodes(ctx context.Context) ([]ListNodesRow, error)
 	ListPlatformPreflightReports(ctx context.Context, arg ListPlatformPreflightReportsParams) ([]PlatformPreflightReport, error)
 	ListPlatformServerConfig(ctx context.Context) ([]PlatformServerConfig, error)
@@ -150,12 +167,16 @@ type Querier interface {
 	UpdateComputeTaskState(ctx context.Context, arg UpdateComputeTaskStateParams) error
 	UpdateDirectoryRoleMapping(ctx context.Context, arg UpdateDirectoryRoleMappingParams) error
 	UpdateDirectoryUserFromLogin(ctx context.Context, arg UpdateDirectoryUserFromLoginParams) error
+	UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) error
+	UpdateIdentityProviderMapping(ctx context.Context, arg UpdateIdentityProviderMappingParams) error
+	UpdateIdentityProviderTestStatus(ctx context.Context, arg UpdateIdentityProviderTestStatusParams) error
 	UpdateNodeLabels(ctx context.Context, arg UpdateNodeLabelsParams) error
 	UpdateRestoreJobStatus(ctx context.Context, arg UpdateRestoreJobStatusParams) (int64, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicyParams) error
 	UpsertComputePoolNode(ctx context.Context, arg UpsertComputePoolNodeParams) error
 	UpsertDirectorySettings(ctx context.Context, arg UpsertDirectorySettingsParams) error
+	UpsertIdentityProviderSecret(ctx context.Context, arg UpsertIdentityProviderSecretParams) error
 	UpsertPlatformInstallation(ctx context.Context, arg UpsertPlatformInstallationParams) error
 	UpsertPlatformServerConfig(ctx context.Context, arg UpsertPlatformServerConfigParams) error
 	UpsertPlatformSetting(ctx context.Context, arg UpsertPlatformSettingParams) error

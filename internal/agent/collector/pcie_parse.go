@@ -76,6 +76,10 @@ func buildDeviceLinks(gpus []map[string]any, nics []NetworkInterfaceSample, pcie
 	return links
 }
 
+func buildTopologyDeviceLinks(accelerators []map[string]any, nics []NetworkInterfaceSample, pcie []PCIeDeviceInfo) []DeviceLinkInfo {
+	return buildDeviceLinks(accelerators, nics, pcie)
+}
+
 func parseOptionalInt64String(value string) (int64, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {

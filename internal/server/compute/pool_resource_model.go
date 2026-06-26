@@ -136,6 +136,9 @@ func applyPoolResourceAccelerators(model *PoolResourceModel, capacity NodeCapaci
 			accelerator.Count = count
 		}
 		accelerator.Type = normalizePoolResourceType(accelerator.Type)
+		if strings.TrimSpace(accelerator.RuntimeResourceName) == "" {
+			accelerator.RuntimeResourceName = defaultRuntimeResourceNameForAccelerator(accelerator)
+		}
 		model.GPUMemoryBytes += accelerator.MemoryBytes
 		if accelerator.Type == "gpu" && capacity.GPUCount == 0 {
 			model.GPUCount += count
@@ -169,6 +172,21 @@ func fallbackPoolResourceAccelerators(capacity NodeCapacityRecord) []PoolResourc
 		})
 	}
 	return accelerators
+}
+
+func defaultRuntimeResourceNameForAccelerator(accelerator PoolResourceAccelerator) string {
+	if normalizePoolResourceType(accelerator.Type) != "gpu" {
+		return ""
+	}
+	vendor := strings.ToLower(strings.TrimSpace(accelerator.Vendor))
+	switch vendor {
+	case "amd", "advanced micro devices":
+		return "amd.com/gpu"
+	case "nvidia":
+		return DefaultGPURuntimeResourceName
+	default:
+		return ""
+	}
 }
 
 func normalizePoolResourceType(value string) string {

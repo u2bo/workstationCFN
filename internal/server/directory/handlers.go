@@ -1,6 +1,7 @@
 package directory
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -12,19 +13,33 @@ import (
 )
 
 type Handlers struct {
-	Store         *Store
-	DirectoryAuth AuthService
-	SessionAuth   serveriam.AuthService
-	CookieConfig  serveriam.RefreshCookieConfig
-	RandomID      func(prefix string) (string, error)
-	AuditRecorder shared.AuditRecorder
+	Store          *Store
+	DirectoryAuth  AuthService
+	SessionAuth    serveriam.AuthService
+	CookieConfig   serveriam.RefreshCookieConfig
+	RandomID       func(prefix string) (string, error)
+	AuditRecorder  shared.AuditRecorder
+	LoginProviders LoginProviderLister
 }
 
 type loginOptionsResponse struct {
-	LocalEnabled       bool   `json:"local_enabled"`
-	LDAPEnabled        bool   `json:"ldap_enabled"`
-	LDAPLabel          string `json:"ldap_label"`
-	DefaultLoginMethod string `json:"default_login_method"`
+	LocalEnabled       bool                  `json:"local_enabled"`
+	LDAPEnabled        bool                  `json:"ldap_enabled"`
+	LDAPLabel          string                `json:"ldap_label"`
+	DefaultLoginMethod string                `json:"default_login_method"`
+	Providers          []LoginProviderOption `json:"providers"`
+}
+
+type LoginProviderOption struct {
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	Label     string `json:"label"`
+	LoginMode string `json:"login_mode"`
+	Default   bool   `json:"default,omitempty"`
+}
+
+type LoginProviderLister interface {
+	ListLoginProviders(ctx context.Context) ([]LoginProviderOption, error)
 }
 
 type settingsPayload struct {
@@ -76,11 +91,24 @@ func (h Handlers) HandleLoginOptions(w http.ResponseWriter, r *http.Request) {
 		writeDirectoryError(w, err)
 		return
 	}
+	providers, err := h.loginProviders(r)
+	if err != nil {
+		writeDirectoryError(w, err)
+		return
+	}
+	defaultMethod := settings.DefaultLoginMethod
+	for _, provider := range providers {
+		if provider.Default {
+			defaultMethod = "provider"
+			break
+		}
+	}
 	httpapi.WriteJSON(w, http.StatusOK, loginOptionsResponse{
 		LocalEnabled:       true,
 		LDAPEnabled:        settings.Enabled,
 		LDAPLabel:          settings.LoginLabel,
-		DefaultLoginMethod: settings.DefaultLoginMethod,
+		DefaultLoginMethod: defaultMethod,
+		Providers:          providers,
 	})
 }
 
@@ -322,6 +350,13 @@ func (h Handlers) settingsWithBindPassword(r *http.Request) (Settings, error) {
 	}
 	settings.BindPassword = bindPassword
 	return settings, nil
+}
+
+func (h Handlers) loginProviders(r *http.Request) ([]LoginProviderOption, error) {
+	if h.LoginProviders == nil {
+		return []LoginProviderOption{}, nil
+	}
+	return h.LoginProviders.ListLoginProviders(r.Context())
 }
 
 func (h Handlers) randomID(prefix string) (string, error) {

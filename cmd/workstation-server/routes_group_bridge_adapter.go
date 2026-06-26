@@ -66,6 +66,13 @@ func (b controlPlaneDirectoryBindings) toAppRoutes() serverapp.ControlPlaneDirec
 	}
 }
 
+func (b controlPlaneIdentityBindings) toAppRoutes() serverapp.ControlPlaneIdentityRoutes {
+	return serverapp.ControlPlaneIdentityRoutes{
+		Providers:     b.Providers,
+		ProviderRoute: b.ProviderRoute,
+	}
+}
+
 func (b controlPlaneComputeBindings) toAppRoutes() serverapp.ControlPlaneComputeRoutes {
 	return serverapp.ControlPlaneComputeRoutes{
 		TaskTemplates:         b.ComputeTaskTemplates,

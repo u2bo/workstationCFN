@@ -467,7 +467,12 @@ func writeBackupError(w http.ResponseWriter, err error) {
 	}
 	var validationErr BackupPolicyValidationError
 	if errors.As(err, &validationErr) {
-		httpapi.WriteError(w, httpapi.HTTPError{Status: http.StatusBadRequest, Code: "BACKUP_POLICY_INVALID", Message: validationErr.Error()})
+		httpapi.WriteError(w, httpapi.HTTPError{
+			Status:  http.StatusBadRequest,
+			Code:    "BACKUP_POLICY_INVALID",
+			Message: validationErr.Error(),
+			Details: map[string]any{"fields": validationErr.Fields},
+		})
 		return
 	}
 	var executionErr RestoreExecutionError
